@@ -70,19 +70,60 @@ SWIPE_LANGUAGES = ('en', 'es', 'fr', 'de')
 LOCALE_SHAPE = re.compile(r'^[A-Za-z]{2,3}(_[A-Za-z0-9]+)?$')
 
 
+STOCK_LAYOUTS = Path('/app/share/plasma/keyboard/layouts')
+
+
+def _plain(name):
+    """'it_IT.UTF-8@euro' -> 'it_IT' (drop the character set and the modifier)."""
+    return name.split('.')[0].split('@')[0]
+
+
 def system_locale(env):
-    """The computer's locale the way Plasma Keyboard reads it (Qt.locale().name): 'xx_YY', with 'C'/'POSIX'/empty as en_US."""
-    raw = next((env[k] for k in ('LC_ALL', 'LC_MESSAGES', 'LANG') if env.get(k)), '')
-    name = raw.split('.')[0].split('@')[0]
-    return 'en_US' if name in ('', 'C', 'POSIX') else name
+    """The name Plasma Keyboard gets from Qt.locale().name, following Qt 6.10's rule for Unix (qlocale_unix.cpp).
+    WHY LANGUAGE matters: KDE sets LANG from the person's *region* and LANGUAGE from their *display language*, so region
+    en_US with display language Italian gives LANG=en_US.UTF-8 and LANGUAGE=it, and Qt then answers Italian. Qt: take LC_ALL,
+    else LC_MESSAGES, else LANG; empty/C/POSIX stops there (Plasma maps C to en_US); otherwise the FIRST entry of LANGUAGE
+    wins when it contradicts that (a different language, or a territory that differs from the one given). May return a bare
+    language code such as 'it'."""
+    lang = _plain(next((env[k] for k in ('LC_ALL', 'LC_MESSAGES', 'LANG') if env.get(k)), ''))
+    if lang in ('', 'C', 'POSIX'):
+        return 'en_US'
+    first = _plain((env.get('LANGUAGE') or '').split(':')[0])
+    if first and first not in ('C', 'POSIX'):
+        same_language = first.split('_')[0].lower() == lang.split('_')[0].lower()
+        if not same_language or ('_' in first and first.lower() != lang.lower()):
+            return first
+    return lang
 
 
-def add_english_second(config_home, env):
+def layout_for(locale, layouts=STOCK_LAYOUTS):
+    """The layout folder name Plasma Keyboard can really show for this locale, or None when the language has no layout.
+    WHY look in the folder: Plasma Keyboard points Qt Virtual Keyboard at this folder only, and keeps an enabledLocales entry
+    only if a folder of exactly that name exists (an unknown entry is ignored; if none is known it shows EVERY layout). So a bare
+    'it' or a territory without its own layout (nl_BE) must become a real folder name: the exact name if it exists, else the
+    folder of the same language whose territory is the language in capitals (it_IT), else the first of that language, sorted."""
+    try:
+        names = sorted(d.name for d in Path(layouts).iterdir() if d.is_dir() and LOCALE_SHAPE.match(d.name))
+    except OSError:
+        return None
+    if locale in names:
+        return locale
+    language = locale.split('_')[0].lower()
+    same = [n for n in names if n.split('_')[0].lower() == language]
+    return next((n for n in same if n.split('_')[1].lower() == language), same[0] if same else None)
+
+
+def add_english_second(config_home, env, layouts=STOCK_LAYOUTS):
     """Write enabledLocales=<computer language>,en_US into our private plasmakeyboardrc when it has no choice yet and the
     computer's language cannot swipe. Returns True when it wrote. Other lines in the file are kept as they were."""
     locale = system_locale(env)
-    if not LOCALE_SHAPE.match(locale) or locale.split('_')[0].lower() in SWIPE_LANGUAGES:
+    if not re.match(r'^[A-Za-z]{2,3}(_[A-Za-z0-9]+)?$', locale) or locale.split('_')[0].lower() in SWIPE_LANGUAGES:
         return False   # a swipe-capable language (or something we cannot read safely): nothing to add
+    # WHY only en_US when the language has no layout at all: Plasma Keyboard would ignore an entry it has no layout for, and
+    # would show every layout if that were the only entry. Typing in that language is impossible here either way, so we choose
+    # the one outcome where a swipe works at once: English alone. The language settings window can add any of the others.
+    first = layout_for(locale, layouts)
+    wanted = first + ',en_US' if first else 'en_US'
     target = Path(config_home) / 'plasmakeyboardrc'
     lines = target.read_text(errors='replace').splitlines() if target.exists() else []
     group = None
@@ -98,7 +139,7 @@ def add_english_second(config_home, env):
             if text.split('=', 1)[1].strip():
                 return False   # the person already chose languages: never override
             key_at = number
-    new_line = 'enabledLocales=' + locale + ',en_US'
+    new_line = 'enabledLocales=' + wanted
     if key_at is not None:
         lines[key_at] = new_line
     elif general_at is not None:

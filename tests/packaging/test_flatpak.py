@@ -255,12 +255,17 @@ class FlatpakContractTests(unittest.TestCase):
         # never over a language choice, and never for a language that can swipe.
         launcher = self._launcher()
 
+        stock = tempfile.TemporaryDirectory()
+        self.addCleanup(stock.cleanup)
+        for name in ('en_US', 'it_IT', 'nl_NL', 'pl_PL', 'ja_JP', 'pt_BR', 'pt_PT', 'fallback', 'xx'):
+            Path(stock.name, name).mkdir()
+
         def run(env, before=None):
             with tempfile.TemporaryDirectory() as config:
                 rc = Path(config, 'plasmakeyboardrc')
                 if before is not None:
                     rc.write_text(before)
-                wrote = launcher.add_english_second(config, env)
+                wrote = launcher.add_english_second(config, env, stock.name)
                 return wrote, (rc.read_text() if rc.exists() else None), sorted(p.name for p in Path(config).iterdir())
 
         self.assertEqual(run({'LANG': 'nl_NL.UTF-8'}), (True, '[General]\nenabledLocales=nl_NL,en_US\n', ['plasmakeyboardrc']))
@@ -268,6 +273,20 @@ class FlatpakContractTests(unittest.TestCase):
         for swipes in ({'LANG': 'en_GB.UTF-8'}, {'LANG': 'es_MX'}, {'LANG': 'fr_CA.UTF-8'}, {'LANG': 'de_AT@euro'},
                        {'LANG': 'C.UTF-8'}, {'LANG': 'POSIX'}, {}, {'LANG': 'garbage!'}):
             self.assertEqual(run(swipes), (False, None, []), swipes)   # C/POSIX/unset count as en_US
+        # Qt's LANGUAGE rule: the display language beats the region when it contradicts it
+        text = lambda env: run(env)[1]
+        self.assertEqual(text({'LANG': 'en_US.UTF-8', 'LANGUAGE': 'it'}), '[General]\nenabledLocales=it_IT,en_US\n')
+        self.assertEqual(text({'LANG': 'it_IT.UTF-8', 'LANGUAGE': 'it'}), '[General]\nenabledLocales=it_IT,en_US\n')
+        self.assertEqual(text({'LANG': 'en_US.UTF-8', 'LANGUAGE': 'pl:en'}), '[General]\nenabledLocales=pl_PL,en_US\n')
+        self.assertIsNone(text({'LANG': 'en_US.UTF-8', 'LANGUAGE': 'en_GB'}))
+        self.assertIsNone(text({'LANG': 'C', 'LANGUAGE': 'it'}), 'C stops before LANGUAGE is looked at')
+        self.assertIsNone(text({'LANG': 'en_US.UTF-8', 'LANGUAGE': 'en:it'}), 'only the first LANGUAGE entry counts')
+        # folder choice: exact name, else language in capitals, else first sorted; none at all -> English alone
+        self.assertEqual(text({'LANG': 'nl_BE.UTF-8'}), '[General]\nenabledLocales=nl_NL,en_US\n')
+        self.assertEqual(text({'LANG': 'pt_AO'}), '[General]\nenabledLocales=pt_PT,en_US\n')  # language in capitals beats first sorted (pt_BR)
+        self.assertEqual(text({'LANG': 'pt_PT'}), '[General]\nenabledLocales=pt_PT,en_US\n')
+        self.assertEqual(text({'LANG': 'sw_KE'}), '[General]\nenabledLocales=en_US\n')
+        self.assertEqual(text({'LANG': 'en_US', 'LANGUAGE': 'sw'}), '[General]\nenabledLocales=en_US\n')
         nl = {'LANG': 'nl_NL.UTF-8'}
         mine = '[General]\nenabledLocales=nl_NL\n'
         self.assertEqual(run(nl, mine), (False, mine, ['plasmakeyboardrc']), 'a person\'s choice is never overridden')

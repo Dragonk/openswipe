@@ -135,6 +135,67 @@ def atomic_json(path, value):
     os.replace(temporary, path)
 
 
+# WHY (issue #27): swiping only works in English, Spanish, French and German. A person whose keyboard is set to another
+# language (e.g. Italian) got a keyboard where a swipe silently typed one stray letter, and "check" said all was well.
+# These helpers only READ the keyboard's own settings file and the environment to say so in plain words; they never write.
+SWIPE_LANGUAGES = ('en', 'es', 'fr', 'de')
+SWIPE_LANGUAGE_NAMES = 'English, Spanish, French and German'
+
+
+def locale_can_swipe(name):
+    """True for en/es/fr/de in any region or spelling (it_IT.UTF-8, de_AT@euro, fr-CA); C/POSIX count as en_US."""
+    base = re.split(r'[_\-.@]', str(name).strip(), maxsplit=1)[0].lower()
+    return base in ('c', 'posix') or base in SWIPE_LANGUAGES
+
+
+def system_locale_name(env):
+    """The language Plasma Keyboard falls back to: Qt.locale().name, i.e. QLocale::system() on Linux.
+
+    WHY this order: Qt's Unix fallback reads LC_ALL, then LC_NUMERIC, then LANG (not LC_MESSAGES and not LANGUAGE) and
+    treats nothing/"C"/"POSIX" as C, which plasma-keyboard maps to en_US. KDE sets LANG from plasma-localerc at login,
+    so the session environment this command runs in is what the keyboard saw."""
+    for key in ('LC_ALL', 'LC_NUMERIC', 'LANG'):
+        value = (env.get(key) or '').strip()
+        if value:
+            name = re.split(r'[.@]', value, maxsplit=1)[0]
+            return 'en_US' if name.upper() in ('C', 'POSIX') else name.replace('-', '_')
+    return 'en_US'
+
+
+def keyboard_locales(env):
+    """The languages the on-screen keyboard will offer: enabledLocales from plasmakeyboardrc, else the system language."""
+    config_home = env.get('XDG_CONFIG_HOME') or str(Path(env.get('HOME') or '~').expanduser() / '.config')
+    found = []
+    try:
+        group = None
+        for line in (Path(config_home) / 'plasmakeyboardrc').read_text(encoding='utf-8', errors='replace').splitlines():
+            line = line.strip()
+            if line.startswith('[') and line.endswith(']'):
+                group = line
+            elif group == '[General]':
+                # WHY the optional [$e] suffix: KConfig writes it when the value may be expanded; same form kwinrc uses above.
+                match = re.match(r'enabledLocales(\[\$[a-z]+\])?\s*=(.*)$', line)
+                if match:
+                    found = [item.strip() for item in match.group(2).split(',') if item.strip()]
+    except (OSError, ValueError):
+        found = []   # missing or unreadable file is the normal "nothing chosen" case
+    return found or [system_locale_name(env)]
+
+
+def language_advice(env):
+    """(summary line, advice line or None). Advice only, never an error; None advice means all is well."""
+    locales = keyboard_locales(env)
+    flags = [locale_can_swipe(name) for name in locales]
+    listing = ', '.join(f'{name} ({"swipe works" if ok else "swipe not available"})' for name, ok in zip(locales, flags))
+    summary = f'Keyboard languages: {listing}.'
+    if not any(flags):
+        return summary, (f'Swipe works in {SWIPE_LANGUAGE_NAMES}. Add one in System Settings \u2192 Keyboard \u2192 '
+                         'On-Screen Keyboard, then switch with the \U0001F310 key.')
+    if not flags[0]:
+        return summary, 'Your keyboard starts in a language without swipe. Switch to one that has it with the \U0001F310 key.'
+    return summary, None
+
+
 class Controller:
     def __init__(self, root, env=None, run=subprocess.run):
         self.root = Path(root).resolve()
@@ -791,8 +852,16 @@ def main():
         if args.action == 'check':
             for label, value in report.items():
                 print(f'{label}: {value}')
+        # WHY advice is printed, never turned into a failure: an unsupported language is not an incompatibility.
+        summary, advice = language_advice(controller.env)
+        if args.action == 'check':
+            print(summary)
+            if advice:
+                print(advice)
+        enabled = 'OpenSwipe enabled. ' + (f'{summary} {advice}' if advice else
+                  f'Swipe works in {SWIPE_LANGUAGE_NAMES}; switch languages with the \U0001F310 key.')
         print({'check': 'Compatibility checks passed. Touch activation and typing still need a real KDE session test.',
-               'enable': 'OpenSwipe enabled. Choose English (US/UK), Spanish, French or German in the keyboard language menu.',
+               'enable': enabled,
                'disable': 'OpenSwipe disabled; settings still owned by setup were restored.'}[args.action])
     except (SetupError, OSError) as error:
         print('OpenSwipe: ' + str(error), file=sys.stderr)

@@ -1,18 +1,30 @@
 # Changes
 
-## Next release (not yet versioned)
+## v0.6.2-1
 
-- **A note when you swipe in a language that can't swipe.** Swiping works in English, Spanish, French and German; in any
-  other keyboard language the keyboard now says so instead of typing a single letter (issue #27).
-- **Flatpak: English is added as a second language** when the computer's language can't swipe, so swiping works and the globe
-  key reaches English. A language you already chose is never changed. The regular package leaves your settings alone. A language with no keyboard layout at all now starts in English only (before, every layout was shown).
-- **`swipe-keyboard check` shows the keyboard's language** and says when it can't swipe.
-- **Flatpak commands work for whole-computer installs.** Every `flatpak run --user …` in the guides is now `flatpak run …`,
-  which finds the app whether it was installed for you or for the whole computer.
-- **The bare `.flatpak` file finds Flathub:** installing it on a computer without Flathub now offers to add it, instead of
-  failing on the missing KDE runtime.
+> **Installed before 30 October 2026 (older than version 0.5.1-1)?** Install it once more (README, Install). Older
+> versions can't find updates after the move to the new name. After that it updates itself.
+
+Follow-up to issue #27: swiping was silently off in keyboard languages other than English, Spanish, French and German.
+
+- **A note when you swipe in a language that can't swipe.** In any other Latin keyboard language (Italian, Polish,
+  Portuguese, Dutch and others), a clear swipe (three or more letter keys and more than a key's width of travel) no longer
+  types a stray letter; a display-only note says swiping works in English, Spanish, French and German and how to switch
+  (the globe key when one is enabled). Those layouts get a note-only hook: the stock input method, Hunspell suggestions,
+  accent popups and key repeat are unchanged, and taps never show the note. Never in password fields. Non-Latin layouts
+  are untouched. The Plasma 6.9 front end does the same.
+- **Flatpak: English is added as a second language** on the keyboard's first start when the computer's language can't
+  swipe (following Qt's own language rule, including the display language), so the globe key reaches English. A language
+  list you already saved is never changed. A language with no keyboard layout at all starts in English only (before,
+  every layout was shown). The regular package leaves your settings alone. Gaming Mode applies the same rule.
+- **`swipe-keyboard check` and `enable` show the keyboard's languages** (Plasma 6.9 layout choices, saved languages, or the
+  system language) and say plainly when they can't swipe and how to add one.
+- **Flatpak commands work for whole-computer installs.** Every `flatpak run --user …` in the guides is now `flatpak run …`.
+- **The bare `.flatpak` file finds Flathub:** installing it on a computer without Flathub now adds Flathub for its KDE
+  runtime, instead of failing on the missing runtime.
 - **The Flatpak's entry in System Settings is "OpenSwipe (Flatpak)"**, so it can't be confused with the regular package's
   "OpenSwipe". The Flatpak also has a `swipe-keyboard` command that explains it needs no `enable`/`disable`.
+- Tests: the `engine_swap` speed test runs on its own so other tests can't slow it into a false failure.
 
 ## v0.6.1-1
 

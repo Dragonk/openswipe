@@ -5,7 +5,7 @@
 - **A note when you swipe in a language that can't swipe.** Swiping works in English, Spanish, French and German; in any
   other keyboard language the keyboard now says so instead of typing a single letter (issue #27).
 - **Flatpak: English is added as a second language** when the computer's language can't swipe, so swiping works and the globe
-  key reaches English. A language you already chose is never changed. The regular package leaves your settings alone.
+  key reaches English. A language you already chose is never changed. The regular package leaves your settings alone. A language with no keyboard layout at all now starts in English only (before, every layout was shown).
 - **`swipe-keyboard check` shows the keyboard's language** and says when it can't swipe.
 - **Flatpak commands work for whole-computer installs.** Every `flatpak run --user …` in the guides is now `flatpak run …`,
   which finds the app whether it was installed for you or for the whole computer.

@@ -63,7 +63,12 @@ class SwipeLayerTest : public QObject
                 property alias keyboard: keyboard
                 property int cancels: 0
                 Item { id: keyboard; property string layoutType: "main"; property var keyboardController: ({ activeLayoutIds: ["org.kde.plasma.keyboard.it_IT/mobile-qwerty", "org.kde.plasma.keyboard.de_DE/mobile-qwertz"] }); property var alternativeKeys: ({active: false}) }
+                property int stripTaps: 0
                 Item { id: layout; y: 60; width: 800; height: 100
+                    // Stand-in for OpenSwipe's suggestion row (zero height = not shown). Its cell is tappable, like the real one.
+                    Item { id: strip; objectName: "swipeSuggestionStrip"; y: -60; width: 800; height: 0
+                        property alias cell: cell
+                        MouseArea { id: cell; anchors.fill: parent; onClicked: keyboard.parent.stripTaps++ } }
                     Repeater { model: 19
                         delegate: Item { id: k; required property int index
                             readonly property string rows: "qwertyuiopasdfghjkl"
@@ -140,11 +145,36 @@ private Q_SLOTS:
         // The enabled layouts were handed over, so the note can point at the globe key.
         QCOMPARE(controller.lastIds.size(), 2);
     }
-    void theNoteNeverTakesInput()
+    void theNoteNeverTakesInputOverKeysAndSwallowsTapsOverTheSuggestionRow()
     {
+        // Over the keys (no suggestion row): touches pass through, as before.
         press(at(1, 3)); dragTo(at(1, 3), at(1, 7)); lift(at(1, 7));
         QVERIFY(noteVisible());
         QVERIFY(!note()->isEnabled());
+        // Over a real suggestion row: the note must catch the tap itself; a tap must never reach a hidden suggestion.
+        QMetaObject::invokeMethod(layer.get(), "hideNote");
+        auto *strip = root->findChild<QQuickItem *>("swipeSuggestionStrip");
+        strip->setHeight(60);
+        press(at(1, 3)); dragTo(at(1, 3), at(1, 7)); lift(at(1, 7));
+        QVERIFY(noteVisible());
+        QCOMPARE(note()->y(), 0.0);
+        QVERIFY(note()->isEnabled());
+        press(QPoint(400, 20)); lift(QPoint(400, 20));
+        QCOMPARE(root->property("stripTaps").toInt(), 0);   // the hidden suggestion never saw the tap
+        QVERIFY(!noteVisible());                            // and the tap dismissed the note
+        press(QPoint(400, 20)); lift(QPoint(400, 20));
+        QCOMPARE(root->property("stripTaps").toInt(), 1);   // with the note gone the row works as always
+        strip->setHeight(0);
+    }
+    void newSuggestionsRemoveTheNoteCoveringThem()
+    {
+        auto *strip = root->findChild<QQuickItem *>("swipeSuggestionStrip");
+        strip->setHeight(60);
+        press(at(1, 3)); dragTo(at(1, 3), at(1, 7)); lift(at(1, 7));
+        QVERIFY(noteVisible());
+        Q_EMIT controller.candidatesChanged();
+        QVERIFY(!noteVisible());
+        strip->setHeight(0);
     }
     void theNoteGoesAwayOnTheNextPressAndByItself()
     {

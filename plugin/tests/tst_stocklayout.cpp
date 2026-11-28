@@ -84,6 +84,103 @@ static QQuickItem *swipeLayout(QQuickItem *item)
     return nullptr;
 }
 
+// Issue #27 review: the REAL stock it_IT layout (note-only hook), shared by the two "stock typing is untouched" tests below.
+// WHY a helper struct: both tests need the same real InputPanel, real keys and real touch events, and nothing else.
+struct ItalianKeyboard {
+    QQmlEngine engine;
+    QQmlComponent component{&engine};
+    std::unique_ptr<QObject> root;
+    QQuickWindow window;
+    QObject *capture = nullptr;
+    QMap<QString, QQuickItem *> letters;
+    QQuickItem *backspace = nullptr;
+    QPointingDevice *device = nullptr;
+    QString error;
+    // WHY displayText (committed text + the word still being composed): with an Italian Hunspell dictionary installed (CI's
+    // flatpak and arm64 images, and most real Italian users) Qt keeps typed letters as a composing word, so `text` stays
+    // empty until a space. What the person sees is displayText, so that is what every check reads.
+    QString text() const { return root->property("shown").toString(); }
+    QTemporaryDir dictionaryDir;
+    QByteArray oldDictionaryPath = qgetenv("QT_VIRTUALKEYBOARD_HUNSPELL_DATA_PATH");
+    ~ItalianKeyboard() {
+        oldDictionaryPath.isNull() ? qunsetenv("QT_VIRTUALKEYBOARD_HUNSPELL_DATA_PATH")
+                                   : qputenv("QT_VIRTUALKEYBOARD_HUNSPELL_DATA_PATH", oldDictionaryPath);
+    }
+    QQuickItem *note() const { return capture->findChild<QQuickItem *>("swipeLanguageNote"); }
+    bool noteVisible() const { auto *n = note(); return n && n->isVisible(); }
+    static QPoint centreOf(QQuickItem *k) { return k->mapToScene(QPointF(k->width() / 2, k->height() / 2)).toPoint(); }
+    void touch(QEventPoint::State state, QPoint p) {
+        auto event = QTest::touchEvent(&window, device);
+        switch (state) {
+        case QEventPoint::Pressed: event.press(0, p, &window); break;
+        case QEventPoint::Updated: event.move(0, p, &window); break;
+        default: event.release(0, p, &window); break;
+        }
+        event.commit();
+    }
+    void dragTo(QPoint from, QPoint to) {   // 4 px strides so every key on the way is really touched
+        const int steps = qMax(1, int(QLineF(from, to).length() / 4));
+        for (int i = 1; i <= steps; ++i) touch(QEventPoint::Updated, from + (to - from) * i / steps);
+    }
+    void collectKeys() {
+        letters.clear(); backspace = nullptr;
+        std::function<void(QQuickItem *)> walk = [&](QQuickItem *node) {
+            const QVariant text = node->property("text");
+            if (node->isVisible() && node->property("key").isValid() && node->width() > 10) {
+                if (node->property("key").toInt() == Qt::Key_Backspace) backspace = node;
+                else if (text.typeId() == QMetaType::QString && text.toString().size() == 1 && text.toString().at(0).isLetter())
+                    letters.insert(text.toString(), node);
+            }
+            for (QQuickItem *child : node->childItems()) walk(child);
+        };
+        walk(window.contentItem());
+    }
+    // `withDictionary`: false = Qt's Hunspell finds NO Italian dictionary (plain typing); true = a tiny real Hunspell Italian
+    // dictionary exists (typing goes through composing text). Both are forced here, so the result never depends on what
+    // the machine running the test happens to have installed.
+    bool open(const QString &initialText, bool withDictionary) {
+        if (!dictionaryDir.isValid()) { error = QStringLiteral("no temporary folder"); return false; }
+        if (withDictionary) {
+            QFile aff(dictionaryDir.filePath(QStringLiteral("it_IT.aff"))), dic(dictionaryDir.filePath(QStringLiteral("it_IT.dic")));
+            if (!aff.open(QIODevice::WriteOnly) || !dic.open(QIODevice::WriteOnly)) { error = QStringLiteral("cannot write dictionary"); return false; }
+            aff.write("SET UTF-8\n");
+            dic.write("6\nciao\ncome\nstai\namico\nasdfghjkl\n\xc3\xa0\n");
+        }
+        qputenv("QT_VIRTUALKEYBOARD_HUNSPELL_DATA_PATH", dictionaryDir.path().toUtf8());
+        component.setData(QStringLiteral(R"(
+            import QtQuick
+            import QtQuick.VirtualKeyboard
+            import QtQuick.VirtualKeyboard.Settings
+            Item {
+                width: 1000; height: 500
+                property alias text: editor.text
+                property alias shown: editor.displayText
+                Component.onCompleted: { VirtualKeyboardSettings.locale = "it_IT"; editor.text = "%1"; editor.cursorPosition = editor.text.length; editor.forceActiveFocus() }
+                TextInput { id: editor; width: parent.width; height: 40; focus: true }
+                InputPanel { width: parent.width; anchors.bottom: parent.bottom; active: true }
+            }
+        )").arg(initialText).toUtf8(), QUrl());
+        root.reset(component.create());
+        if (!root) { error = component.errorString(); return false; }
+        auto *item = qobject_cast<QQuickItem *>(root.get());
+        window.resize(1000, 500);
+        item->setParentItem(window.contentItem());
+        window.show();
+        if (!QTest::qWaitForWindowExposed(&window)) { error = QStringLiteral("window not exposed"); return false; }
+        for (int i = 0; i < 300 && !capture; ++i) {
+            QTest::qWait(50);
+            if (auto *layout = swipeLayout(window.contentItem())) capture = layout->property("swipeCapture").value<QObject *>();
+        }
+        if (!capture) { error = QStringLiteral("the note-only hook was not installed on the real it_IT layout"); return false; }
+        for (int i = 0; i < 300 && !(letters.contains("a") && letters.contains("e") && backspace); ++i) { QTest::qWait(50); collectKeys(); }
+        if (!letters.contains("a") || !backspace) { error = QStringLiteral("keys never appeared"); return false; }
+        QTest::qWait(250);
+        collectKeys();   // positions settle after the first layout pass
+        device = QTest::createTouchDevice();
+        return true;
+    }
+};
+
 class TstStockLayout : public QObject {
     Q_OBJECT
 private slots:
@@ -848,77 +945,100 @@ private slots:
 
     // Issue #27, the case the first version missed (real Fedora VM, 2026-11-27): Italian keeps Qt's own input method, yet a
     // clear swipe must still say why nothing was typed. Real stock layout, real InputPanel, real touch events.
+    void italianKeepsStockTypingAndShowsTheNoteAfterAClearSwipe_data() { dictionaryRows(); }
     void italianKeepsStockTypingAndShowsTheNoteAfterAClearSwipe()
     {
-        QQmlEngine engine;
-        QQmlComponent component(&engine);
-        component.setData(R"(
-            import QtQuick
-            import QtQuick.VirtualKeyboard
-            import QtQuick.VirtualKeyboard.Settings
-            Item {
-                width: 1000; height: 500
-                property alias text: editor.text
-                property QtObject hookedInputMethod: InputContext.inputEngine.inputMethod
-                function focusEditor() { editor.forceActiveFocus() }
-                Component.onCompleted: { VirtualKeyboardSettings.locale = "it_IT"; editor.forceActiveFocus() }
-                TextInput { id: editor; width: parent.width; height: 40; focus: true }
-                InputPanel { width: parent.width; anchors.bottom: parent.bottom; active: true }
-            }
-        )", QUrl());
-        std::unique_ptr<QObject> root(component.create());
-        QVERIFY2(root, qPrintable(component.errorString()));
-        auto *item = qobject_cast<QQuickItem *>(root.get());
-        QQuickWindow window;
-        window.resize(1000, 500);
-        item->setParentItem(window.contentItem());
-        window.show();
-        QVERIFY(QTest::qWaitForWindowExposed(&window));
-        QTRY_VERIFY_WITH_TIMEOUT(swipeLayout(item), 10000);
-        auto *capture = swipeLayout(item)->property("swipeCapture").value<QObject *>();
-        QVERIFY2(capture, "the note-only hook was not installed on the real it_IT layout");
-        QVERIFY(capture->property("noteOnly").toBool());
-        // Qt's own input method stays: ours would be named SwipeInputMethod.
-        auto *method = root->property("hookedInputMethod").value<QObject *>();
-        QVERIFY(!method || !QByteArray(method->metaObject()->className()).contains("SwipeInputMethod"));
-        // Find real letter keys and wait for the layout to settle (same reason as the spacebar test).
-        QMap<QString, QQuickItem *> letters;
-        std::function<void(QQuickItem *)> walk = [&](QQuickItem *node) {
-            const QVariant text = node->property("text");
-            if (node->isVisible() && node->property("key").isValid() && text.typeId() == QMetaType::QString
-                    && text.toString().size() == 1 && text.toString().at(0).isLetter() && node->width() > 10)
-                letters.insert(text.toString(), node);
-            for (QQuickItem *child : node->childItems()) walk(child);
-        };
-        auto centre = [&](const QString &l) { auto *k = letters.value(l); return k->mapToScene(QPointF(k->width() / 2, k->height() / 2)).toPoint(); };
-        QTRY_VERIFY_WITH_TIMEOUT(([&] { letters.clear(); walk(window.contentItem()); QTest::qWait(250);
-                                        return letters.contains("a") && letters.contains("l") && letters.contains("g"); })(), 15000);
-        auto *a = letters.value("a");
-        auto device = QTest::createTouchDevice();
-        auto noteItem = [&]() { return capture->findChild<QQuickItem *>("swipeLanguageNote"); };  // WHY capture: the note is owned by it, and the loaded layout is not in the window's object tree
+        // CI 2026-11-27 (flatpak + arm64): this failed where an Italian Hunspell dictionary exists, because the test read
+        // committed text only. Now run both ways and read what the person sees (committed text + composing word).
+        QFETCH(bool, withDictionary);
+        ItalianKeyboard kb;
+        QVERIFY2(kb.open(QString(), withDictionary), qPrintable(kb.error));
+        QVERIFY(kb.capture->property("noteOnly").toBool());
+        QCOMPARE(kb.capture->property("hintId").toInt(), -1);
         // 1) a plain tap types its letter and shows nothing.
-        QTest::touchEvent(&window, device).press(0, centre("a"), &window).commit();
-        QTest::touchEvent(&window, device).release(0, centre("a"), &window).commit();
+        const QPoint a = ItalianKeyboard::centreOf(kb.letters.value("a")), g = ItalianKeyboard::centreOf(kb.letters.value("g"));
+        const QPoint l = ItalianKeyboard::centreOf(kb.letters.value("l"));
+        kb.touch(QEventPoint::Pressed, a); kb.touch(QEventPoint::Released, a);
         // WHY toLower: Qt capitalises the first letter of a sentence.
-        QTRY_COMPARE_WITH_TIMEOUT(root->property("text").toString().toLower(), QStringLiteral("a"), 3000);
-        QVERIFY(!noteItem() || !noteItem()->isVisible());
-        // 2) a clear swipe across the home row: no stray letter, and the note is shown.
-        const QPoint from = centre("a"), to = centre("l");
-        QTest::touchEvent(&window, device).press(0, from, &window).commit();
-        const int steps = qMax(1, int(QLineF(from, to).length() / 4));
-        for (int i = 1; i <= steps; ++i)
-            QTest::touchEvent(&window, device).move(0, from + (to - from) * i / steps, &window).commit();
-        QTest::touchEvent(&window, device).release(0, to, &window).commit();
-        QTRY_VERIFY_WITH_TIMEOUT(noteItem() && noteItem()->isVisible(), 3000);
-        QCOMPARE(root->property("text").toString().toLower(), QStringLiteral("a"));        // nothing added by the swipe
-        auto *words = noteItem()->findChild<QQuickItem *>("swipeLanguageNoteText");
+        QTRY_COMPARE_WITH_TIMEOUT(kb.text().toLower(), QStringLiteral("a"), 3000);
+        QVERIFY(!kb.noteVisible());
+        // 2) a clear swipe across the home row: no stray letter, no half-composed junk, and the note is shown.
+        kb.touch(QEventPoint::Pressed, a);
+        kb.dragTo(a, l);
+        kb.touch(QEventPoint::Released, l);
+        QTRY_VERIFY_WITH_TIMEOUT(kb.noteVisible(), 3000);
+        QTest::qWait(200);
+        QCOMPARE(kb.text().toLower(), QStringLiteral("a"));   // the swipe added nothing, committed or composing
+        auto *words = kb.note()->findChild<QQuickItem *>("swipeLanguageNoteText");
         QVERIFY(words && words->property("text").toString().startsWith(QStringLiteral("Swipe works in English, Spanish, French and German.")));
         // 3) the next touch dismisses it and types normally.
-        QTest::touchEvent(&window, device).press(0, centre("g"), &window).commit();
-        QTest::touchEvent(&window, device).release(0, centre("g"), &window).commit();
-        QTRY_VERIFY_WITH_TIMEOUT(!noteItem()->isVisible(), 2000);
-        QTRY_COMPARE_WITH_TIMEOUT(root->property("text").toString().toLower(), QStringLiteral("ag"), 3000);
-        Q_UNUSED(a);
+        kb.touch(QEventPoint::Pressed, g); kb.touch(QEventPoint::Released, g);
+        QTRY_VERIFY_WITH_TIMEOUT(!kb.noteVisible(), 2000);
+        QTRY_COMPARE_WITH_TIMEOUT(kb.text().toLower(), QStringLiteral("ag"), 3000);
+    }
+
+    static void dictionaryRows() {
+        QTest::addColumn<bool>("withDictionary");
+        QTest::newRow("no-italian-dictionary") << false;
+        QTest::newRow("with-hunspell-italian-dictionary") << true;
+    }
+    // Issue #27 review, on the REAL stock it_IT layout: the note-only watcher must never get in the way of Qt's accent popup.
+    void italianHoldSlideToAnAccentTypesTheAccentWithNoNote_data() { dictionaryRows(); }
+    void italianHoldSlideToAnAccentTypesTheAccentWithNoNote()
+    {
+        QFETCH(bool, withDictionary);
+        ItalianKeyboard kb;
+        QVERIFY2(kb.open(QString(), withDictionary), qPrintable(kb.error));
+        QQuickItem *a = kb.letters.value("a");
+        const QPoint start = ItalianKeyboard::centreOf(a);
+        kb.touch(QEventPoint::Pressed, start);
+        // Hold still until Qt's long-press accent popup opens (a stationary finger is not a swipe).
+        QVariant hostValue;
+        QMetaObject::invokeMethod(kb.capture, "keyboardItem", Q_RETURN_ARG(QVariant, hostValue));
+        QObject *host = hostValue.value<QObject *>();
+        QVERIFY(host);
+        auto popupOpen = [&] { return host->property("alternativeKeys").value<QObject *>()->property("active").toBool(); };
+        QTRY_VERIFY_WITH_TIMEOUT(popupOpen(), 4000);
+        // Find the popup's list of accents and slide onto its second entry, up and to the side across other letter keys.
+        auto *popup = qobject_cast<QQuickItem *>(host->property("alternativeKeys").value<QObject *>());
+        QQuickItem *list = nullptr;
+        std::function<void(QQuickItem *)> look = [&](QQuickItem *n) {
+            if (!list && n->property("currentIndex").isValid() && n->property("count").toInt() >= 2 && n->width() > 0) list = n;
+            for (QQuickItem *c : n->childItems()) look(c);
+        };
+        look(popup);
+        QVERIFY2(list, "the accent list was not found");
+        const int count = list->property("count").toInt();
+        const QPoint target = list->mapToScene(QPointF(list->width() / count * 1.5, list->height() / 2)).toPoint();
+        kb.dragTo(start, target);
+        kb.touch(QEventPoint::Released, target);
+        // The accent (not the plain letter) was typed, exactly once, and nothing was explained away.
+        QTRY_VERIFY_WITH_TIMEOUT(!kb.text().isEmpty(), 3000);
+        QCOMPARE(kb.text().size(), 1);
+        QVERIFY2(kb.text().at(0).unicode() > 127, qPrintable(kb.text()));
+        QVERIFY(!kb.noteVisible());
+        QCOMPARE(kb.capture->property("hintId").toInt(), -1);
+    }
+
+    void italianHeldBackspaceStillRepeatsAndIsNeverWatched_data() { dictionaryRows(); }
+    void italianHeldBackspaceStillRepeatsAndIsNeverWatched()
+    {
+        QFETCH(bool, withDictionary);
+        ItalianKeyboard kb;
+        QVERIFY2(kb.open(QStringLiteral("ciao come stai amico"), withDictionary), qPrintable(kb.error));
+        const int before = kb.text().size();
+        QVERIFY(before > 10);
+        const QPoint p = ItalianKeyboard::centreOf(kb.backspace);
+        kb.touch(QEventPoint::Pressed, p);
+        // No letter-watch on Backspace: the watcher only follows fingers that land on letters.
+        QCOMPARE(kb.capture->property("hintId").toInt(), -1);
+        // Stock auto-repeat: one deletion at once, then more while the finger stays down.
+        QTRY_VERIFY_WITH_TIMEOUT(kb.text().size() <= before - 3, 5000);
+        kb.touch(QEventPoint::Released, p);
+        QVERIFY(!kb.noteVisible());
+        const int after = kb.text().size();
+        QTest::qWait(300);
+        QCOMPARE(kb.text().size(), after);   // and it stopped when the finger lifted
     }
 };
 

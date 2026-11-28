@@ -17,7 +17,8 @@ import QtQuick.VirtualKeyboard
 KeyboardLayout {
     inputMode: InputEngine.InputMode.Latin
     Key { key: Qt.Key_Q; text: "q" }
-    SpaceKey {}
+    // (the other 19+ letters, so the layout counts as a Latin keyboard)
+''' + ''.join(f'    Key {{ text: "{c}" }}\n' for c in 'abcdefghijklmnoprstuvwxyz') + '''    SpaceKey {}
 }
 '''
 # REUSE-IgnoreEnd
@@ -222,6 +223,22 @@ class LayoutTests(unittest.TestCase):
                     self.assertIn(f'text: "{locale}"', result)   # physical keys untouched
             self.assertEqual((dst / 'ru_RU/main.qml').read_text(), before_ru)
 
+    def test_a_layout_declaring_latin_without_latin_letter_keys_gets_no_hook(self):
+        # Review finding: Hindi's stock layout says Latin but its keys are Devanagari; a note there would be useless.
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dst = Path(tmp) / 'stock', Path(tmp) / 'overlay'
+            (src / 'en_US').mkdir(parents=True)
+            (src / 'en_US/main.qml').write_text(STOCK)
+            (src / 'hi_IN').mkdir()
+            devanagari = STOCK.split('    Key { key: Qt.Key_Q')[0] + '    Key { text: "\\u0914" }\n    SpaceKey {}\n}\n'
+            (src / 'hi_IN/main.qml').write_text(devanagari)
+            (src / 'it_IT').mkdir()
+            (src / 'it_IT/main.qml').write_text(STOCK)
+            self.layout.build_overlay(src, dst)
+            # The overlay is a full copy of the stock tree, so "no hook" means the file is byte-for-byte the stock one.
+            self.assertEqual((dst / 'hi_IN/main.qml').read_text(), devanagari)
+            self.assertIn('noteOnly: true', (dst / 'it_IT/main.qml').read_text())
+
     def test_a_layout_the_note_hook_cannot_take_never_blocks_the_swipe_languages(self):
         with tempfile.TemporaryDirectory() as tmp:
             src, dst = Path(tmp) / 'stock', Path(tmp) / 'overlay'
@@ -252,6 +269,8 @@ class LayoutTests(unittest.TestCase):
                     result = (dst / locale / 'main.qml').read_text()
                     self.assertNotIn('createInputMethod', result)
                     self.assertIn('noteOnly: true', result)
+            if (stock / 'hi_IN').is_dir():   # declares Latin, has Devanagari keys: no note hook
+                self.assertEqual((dst / 'hi_IN/main.qml').read_bytes(), (stock / 'hi_IN/main.qml').read_bytes())
             if (stock / 'ru_RU').is_dir():   # non-Latin: untouched
                 self.assertEqual((dst / 'ru_RU/main.qml').read_bytes(), (stock / 'ru_RU/main.qml').read_bytes())
 

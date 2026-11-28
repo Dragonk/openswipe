@@ -712,9 +712,9 @@ Item {
         var bar = root.candidateView || root.findCandidateView()
         if (bar && bar.height > 0 && bar.width > 0 && bar.parent) {
             var p = bar.mapToItem(host, 0, 0)
-            return { x: p.x, y: p.y, w: bar.width, h: bar.height, host: host }
+            return { x: p.x, y: p.y, w: bar.width, h: bar.height, host: host, overBar: true }
         }
-        return { x: 0, y: 0, w: host.width, h: Math.min(host.height, 48), host: host }
+        return { x: 0, y: 0, w: host.width, h: Math.min(host.height, 48), host: host, overBar: false }
     }
 
     function showLanguageNote(text) {
@@ -733,6 +733,10 @@ Item {
             n.parent = spot.host
         root.languageNoteText = text
         n.x = spot.x; n.y = spot.y; n.width = spot.w
+        // WHY the note only takes touches while it covers the guess bar: the bar sits outside the keys' touch area, so a tap
+        // on a note that let touches through would land on a guess hidden underneath and type a word nobody can see (and the
+        // note would not go away). Over the keys, touches still pass through to the keys and dismiss the note as before.
+        n.overBar = spot.overBar === true
         // WHY grow taller than the bar when the words need it: squeezing two lines into a 40 px bar shrank them to ~9 px.
         // Capped at the keyboard's height; below that the text may still shrink, but never under 11 px.
         n.height = Math.min(spot.host.height - spot.y, Math.max(spot.h, n.wantedHeight))
@@ -748,21 +752,40 @@ Item {
         languageNoteTimer.stop()
         if (root.noteItem.visible)
             root.noteItem.visible = false
+        root.noteItem.overBar = false
         if (root.languageNoteText !== "")
             root.languageNoteText = ""
     }
 
+    // WHY: a changed guess list means whatever the note covered is no longer what it was; never leave it hiding new guesses.
+    Connections {
+        target: root.candidateView
+        function onCountChanged() { if (root.noteItem && root.noteItem.overBar) root.hideLanguageNote() }
+    }
+    Connections {
+        target: root.candidateView ? root.candidateView.contentItem : null
+        function onChildrenChanged() { if (root.noteItem && root.noteItem.overBar) root.hideLanguageNote() }
+    }
+
     Timer { id: languageNoteTimer; interval: root.languageNoteMs; onTriggered: root.hideLanguageNote() }
 
-    // The note itself. WHY a plain item with no input handling and enabled:false: a tap on it can never type its
-    // words (it is not a guess-bar candidate), and touches fall through to whatever is under it.
+    // The note itself. WHY: its words can never be typed (it is not a guess-bar candidate). Over the keys it ignores touches
+    // (enabled:false, they fall through); over the guess bar it swallows a tap and hides (see overBar below).
     Component {
         id: noteComponent
         Rectangle {
             objectName: "swipeLanguageNote"
             z: 9999
             visible: false
-            enabled: false
+            // WHY a flag: true only while the note covers the guess bar; then it must catch taps itself (see showLanguageNote).
+            property bool overBar: false
+            enabled: overBar
+            MouseArea {
+                objectName: "swipeLanguageNoteCatcher"
+                anchors.fill: parent
+                // WHY hide on press: the tap is consumed here (never reaches a guess) and the note goes away as a tap should.
+                onPressed: (mouse) => { mouse.accepted = true; root.hideLanguageNote() }
+            }
             // Height the words need at a comfortable size, one measuring copy of the text at the same width.
             readonly property real wantedHeight: measure.implicitHeight + 16
             color: root.candidateTheme && root.candidateTheme.selectionListBackgroundColor !== undefined
@@ -772,7 +795,8 @@ Item {
                 visible: false
                 width: parent.width - 16
                 text: root.languageNoteText
-                wrapMode: Text.WordWrap
+                // WHY wrap anywhere if needed: the Flatpak sentence ends in a long command that must never be cut off on a narrow keyboard.
+                wrapMode: Text.Wrap
                 font.pixelSize: 14
             }
             Text {
@@ -784,7 +808,8 @@ Item {
                     ? root.candidateTheme.selectionListTextColor : candidatePalette.text
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
-                wrapMode: Text.WordWrap
+                // WHY wrap anywhere if needed: the Flatpak sentence ends in a long command that must never be cut off on a narrow keyboard.
+                wrapMode: Text.Wrap
                 fontSizeMode: Text.Fit
                 minimumPixelSize: 11
                 font.pixelSize: 14

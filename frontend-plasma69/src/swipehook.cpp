@@ -4,6 +4,7 @@
 #include "swipehook.h"
 
 #include "editorport.h"
+#include "languageprofile.h"
 #include "swipecontroller.h"
 
 #include <QLoggingCategory>
@@ -286,7 +287,10 @@ void KeyboardAttachment::decorate()
     // WHY a note-only layer on other layouts (issue #27): in a language we did not generate (Italian, Polish...) swiping
     // used to fail silently. The layer there has no suggestion row and touches no typing; it only explains, after a clear
     // swipe, and only where the controller says the language is "unsupported" (not Russian, Greek..., which stay stock).
-    const bool noteOnly = !ours && item && m_controller;
+    // WHY explicit about the alphabet: only a Latin-script language gets the layer. Russian, Greek... stay exactly KDE's
+    // (before this, that held only because the engine's layout name check happened to fail for their ids).
+    const bool noteOnly = !ours && item && m_controller
+        && swipekb::isLatinScriptLanguage(SwipeController::localeOfLayoutId(m_keyboard->property("layoutId").toString()));
     if (item == m_item && column == m_column && m_layer && ((ours && m_strip) || (noteOnly && !m_strip))) {
         return;
     }

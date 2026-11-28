@@ -63,6 +63,9 @@ class LanguageHintTest : public QObject {
                 property alias touch: touch
                 property alias layout: layout
                 property int resets: 0
+                // A stand-in guess under the bar: a tap that reaches it would type a word. The note must never let that happen.
+                property int guessTaps: 0
+                MouseArea { objectName: "hiddenGuess"; x: 0; y: 220; width: 800; height: parent.barHeight; onClicked: parent.guessTaps++ }
                 Item { id: layout; width: 800; height: 220
                     Repeater { model: 26
                         delegate: Item { required property int index
@@ -144,11 +147,46 @@ private slots:
         QVERIFY(noteVisible());
         QCOMPARE(note()->findChild<QQuickItem *>("swipeLanguageNoteText")->property("text").toString(), QString("NOTE-TEXT"));
     }
-    void theNoteNeverTakesInput() {
+    void theNoteNeverTypesItsWordsAndOverTheGuessBarSwallowsTaps() {
         press(at(1, 3)); dragTo(at(1, 3), at(1, 7)); lift(at(1, 7));
         QVERIFY(noteVisible());
-        QVERIFY(!note()->isEnabled());                      // cannot be pressed, so its words can never be typed
-        QVERIFY(note()->acceptedMouseButtons() == Qt::NoButton);
+        QCOMPARE(note()->y(), 220.0);                       // over the guess bar
+        QVERIFY(note()->isEnabled());                       // it catches the tap itself...
+        QVERIFY(note()->acceptedMouseButtons() == Qt::NoButton);   // ...through its own catcher, never as a guess
+        const int typed = method.keys.size();
+        // Review finding: a tap on the note used to fall onto a HIDDEN guess underneath and insert a word nobody could see.
+        const QPoint onNote(400, 240);
+        press(onNote); lift(onNote);
+        QCOMPARE(root->property("guessTaps").toInt(), 0);   // the hidden guess never saw the tap
+        QCOMPARE(method.keys.size(), typed);                // and nothing was typed
+        QVERIFY(!noteVisible());                            // the tap dismissed the note
+    }
+    void aTapOutsideTheNoteStillReachesTheGuessBar() {
+        // The swallow is only while the note is up: once it is gone the bar works as always.
+        QVERIFY(!noteVisible());
+        const int before = root->property("guessTaps").toInt();
+        press(QPoint(400, 240)); lift(QPoint(400, 240));
+        QCOMPARE(root->property("guessTaps").toInt(), before + 1);
+    }
+    void aChangingGuessListRemovesTheNoteCoveringIt() {
+        press(at(1, 3)); dragTo(at(1, 3), at(1, 7)); lift(at(1, 7));
+        QVERIFY(noteVisible());
+        QObject *bar = root->property("bar").value<QObject *>();
+        bar->setProperty("model", 3);                       // the candidate list changes (count 0 -> 3)
+        QTRY_VERIFY_WITH_TIMEOUT(!noteVisible(), 1000);
+        bar->setProperty("model", 0);
+    }
+    void overTheKeysTheNoteIgnoresTouchesSoTheyReachTheKeys() {
+        root->setProperty("barHeight", 0);
+        press(at(1, 3)); dragTo(at(1, 3), at(1, 7)); lift(at(1, 7));
+        QVERIFY(noteVisible());
+        QCOMPARE(note()->y(), 0.0);
+        QVERIFY(!note()->isEnabled());                      // today's behaviour: touches pass through to the keys
+        const int before = method.keys.size();
+        press(at(0, 1)); lift(at(0, 1));                    // a tap at the top row, where the note is drawn
+        QVERIFY(!noteVisible());                            // dismissed by the touch area as before
+        QCOMPARE(method.keys.size(), before + 1);           // and that key typed
+        root->setProperty("barHeight", 40);
     }
     void theNoteGoesAwayOnTheNextPress() {
         press(at(1, 3)); dragTo(at(1, 3), at(1, 7)); lift(at(1, 7));

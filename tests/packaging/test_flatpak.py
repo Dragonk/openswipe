@@ -323,6 +323,7 @@ class FlatpakContractTests(unittest.TestCase):
         ({'LANG': 'en_US', 'LANGUAGE': 'pl:en'}, 'pl'),
         ({'LANG': 'en_US', 'LANGUAGE': 'en_GB'}, 'en_GB'),
         ({'LANG': 'en_US', 'LANGUAGE': 'en'}, 'en_US'),
+        ({'LANG': 'en_us', 'LANGUAGE': 'en_US'}, 'en_us'),     # same region, spelled in another case: no override
         ({'LANG': 'en_US', 'LANGUAGE': 'en:it'}, 'en_US'),
         ({'LANG': 'no_NO.UTF-8'}, 'nb_NO'), ({'LANG': 'iw_IL'}, 'he_IL'), ({'LANG': 'in_ID'}, 'id_ID'),
         ({'LANG': 'en_US', 'LANGUAGE': 'no'}, 'nb'),

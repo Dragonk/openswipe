@@ -88,6 +88,16 @@ def patch_layout(source, note_only=False):
     return source[:match.end()] + '\n    id: swipeLayout' + source[match.end():end] + (NOTE_HOOK if note_only else HOOK) + source[end:]
 
 
+def has_latin_letter_keys(source):
+    """True when the layout's keys include (nearly) the whole a-z alphabet as plain letter keys.
+
+    WHY (issue #27 review): Hindi's stock layout declares the Latin input mode but its keys are Devanagari, so a swipe note
+    there would be nonsense. Counting actual key labels is robust against any layout's name or declared mode. 20 of 26
+    (not all 26) so layouts that omit a rarely used letter still count."""
+    letters = set(re.findall(r'\btext\s*:\s*"([A-Za-z])"', source))
+    return len({letter.lower() for letter in letters}) >= 20
+
+
 def patch_english(source):
     """Compatibility entry point; eligibility no longer implies an English locale."""
     return patch_layout(source)
@@ -133,7 +143,10 @@ def prepare_overrides(stock):
                 if not marker.is_file() or marker.read_text().strip():
                     continue
                 main = stock / 'fallback/main.qml'
-            overrides[folder.name] = patch_layout(main.read_text(), note_only=True)
+            text = main.read_text()
+            if not has_latin_letter_keys(text):
+                continue    # e.g. hi_IN: declares Latin but has no Latin keys, so a hook would only add a useless note
+            overrides[folder.name] = patch_layout(text, note_only=True)
         except (OSError, ValueError, UnicodeDecodeError):
             continue
     return overrides

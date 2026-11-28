@@ -118,6 +118,10 @@ Item {
     readonly property int maxDuration: 10000
 
     function cancelGesture() {
+        // WHY only forgetting (no virtualKeyCancel): the "can't swipe in this language" watcher (below) never owns
+        // a key press until it has already dropped it, so there is nothing of Qt's to undo here.
+        root.hintStop()
+        root.hideLanguageNote()
         if (root.trackedId === -1 && root.spaceId === -1)
             return
         // WHY clear first: cancellation may synchronously deliver another reset/cancel signal.
@@ -570,10 +574,161 @@ Item {
             InputContext.inputEngine.virtualKeyClick(steps > 0 ? Qt.Key_Right : Qt.Key_Left, "", 0)
     }
 
+    // --- Issue #27: say why swiping does nothing when the language cannot swipe -----------------------------------
+    // WHY: in a language OpenSwipe has no swipe support for (Italian, Polish...), swiping used to fail silently: the
+    // stock keyboard typed only the one letter under the lifted finger and the person thought the keyboard was broken.
+    // Owner's rule: a note ONLY after a clear swipe, never for people who just tap.
+    // "Clear swipe" = the finger passed over this many different letter keys. WHY 3: a slightly drifting tap touches
+    // its own key and at most the neighbour (2); a real swipe of even a short word crosses 3 or more.
+    property int hintSwipeKeys: 3
+    // How long the note stays, in ms (long enough to read two short lines).
+    property int languageNoteMs: 6000
+    property int hintId: -1             // the finger being watched, -1 when none
+    property var hintLetters: ({})      // the distinct letter keys that finger has crossed
+    property int hintCount: 0
+    property bool hintSwiping: false    // crossed enough keys: a swipe, and the stray stock letter was dropped
+    property string languageNoteText: ""
+
+    function hintStop() {
+        hintId = -1
+        hintLetters = ({})
+        hintCount = 0
+        hintSwiping = false
+        popupSeen = false
+    }
+
+    // Starts watching a press, but only where the note could apply (cheap yes/no from the input method).
+    function beginLanguageHint(im, tp) {
+        if (!im || typeof im.languageNoteApplicable !== "function" || !im.languageNoteApplicable())
+            return
+        // WHY the same privacy gate as swiping: nothing is shown or tracked in password fields.
+        if (InputContext.inputMethodHints & (Qt.ImhSensitiveData | Qt.ImhHiddenText))
+            return
+        var key = root.touchArea.keyOnPoint(tp.x, tp.y)
+        if (!root.isLetterKey(key))
+            return
+        root.hintId = tp.pointId
+        root.hintLetters = ({})
+        root.hintLetters[String(key.text).toLowerCase()] = true
+        root.hintCount = 1
+        root.hintSwiping = false
+        root.popupSeen = false
+        root.startTime = Date.now()
+        root.startKey = key
+    }
+
+    function updateLanguageHint(touchPoints) {
+        var tp = root.pointById(touchPoints, root.hintId)
+        if (!tp || root.hintSwiping)
+            return
+        // WHY: sliding to pick an accent from the hold-popup is not a swipe.
+        if (root.popupOpenedForThisTouch())
+            return
+        var key = root.touchArea.keyOnPoint(tp.x, tp.y)
+        if (!root.isLetterKey(key))
+            return
+        var letter = String(key.text).toLowerCase()
+        if (root.hintLetters[letter])
+            return
+        root.hintLetters[letter] = true
+        root.hintCount++
+        if (root.hintCount >= root.hintSwipeKeys) {
+            root.hintSwiping = true
+            // WHY the same pair a real swipe uses: drop Qt's "this key is down" so lifting the finger does not type
+            // the one stray letter under it. Only done once the gesture is unmistakably a swipe, so a drifting tap
+            // still types its letter.
+            InputContext.inputEngine.virtualKeyCancel()
+            root.touchArea.reset()
+        }
+    }
+
+    function finishLanguageHint(touchPoints) {
+        var tp = root.pointById(touchPoints, root.hintId)
+        if (!tp)
+            return
+        var swiped = root.hintSwiping
+        root.hintStop()
+        if (!swiped)
+            return
+        var im = InputContext.inputEngine.inputMethod
+        if (!im || typeof im.languageNote !== "function")
+            return
+        // WHY the keyboard's enabled languages, or every available one when none are saved: with no saved list Qt's
+        // language key cycles through all layouts, so a supported language is then one tap away.
+        var locales = VirtualKeyboardSettings.activeLocales
+        if (!locales || locales.length === 0)
+            locales = VirtualKeyboardSettings.availableLocales
+        var text = im.languageNote(locales)
+        if (text !== "")
+            root.showLanguageNote(text)
+    }
+
+    function showLanguageNote(text) {
+        root.languageNoteText = text
+        // WHY placed over the guess bar: that row is empty in an unsupported language, and it is where eyes already go.
+        var host = languageNote.parent
+        var bar = root.candidateView
+        if (bar && host && bar.parent) {
+            var p = bar.mapToItem(host, 0, 0)
+            languageNote.x = p.x; languageNote.y = p.y
+            languageNote.width = bar.width; languageNote.height = bar.height
+        } else if (host) {
+            languageNote.x = 0; languageNote.y = 0
+            languageNote.width = host.width; languageNote.height = 40
+        }
+        languageNote.visible = true
+        languageNoteTimer.restart()
+    }
+
+    function hideLanguageNote() {
+        languageNoteTimer.stop()
+        languageNote.visible = false
+        root.languageNoteText = ""
+    }
+
+    Timer { id: languageNoteTimer; interval: root.languageNoteMs; onTriggered: root.hideLanguageNote() }
+
+    // The note itself. WHY a plain item with no input handling and enabled:false: a tap on it can never type its
+    // words (it is not a guess-bar candidate), and touches fall through to whatever is under it.
+    // Like the trail it lives on the Keyboard root so it paints above the guess bar.
+    Rectangle {
+        id: languageNote
+        objectName: "swipeLanguageNote"
+        parent: root.keyboardItem() || root
+        z: 9999
+        visible: false
+        enabled: false
+        color: root.candidateTheme && root.candidateTheme.selectionListBackgroundColor !== undefined
+            ? root.candidateTheme.selectionListBackgroundColor : candidatePalette.window
+        Text {
+            objectName: "swipeLanguageNoteText"
+            anchors.fill: parent
+            anchors.margins: 8
+            text: root.languageNoteText
+            color: root.candidateTheme && root.candidateTheme.selectionListTextColor !== undefined
+                ? root.candidateTheme.selectionListTextColor : candidatePalette.text
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            wrapMode: Text.WordWrap
+            maximumLineCount: 2
+            fontSizeMode: Text.Fit
+            minimumPixelSize: 9
+            font.pixelSize: 16
+            elide: Text.ElideRight
+        }
+    }
+
     Connections {
         target: root.touchArea
 
         function onPressed(touchPoints) {
+            // WHY any new press clears the note and a second finger abandons the watch: the note is only for the
+            // moment right after a swipe.
+            root.hideLanguageNote()
+            if (root.hintId !== -1) {
+                root.hintStop()
+                return
+            }
             if (root.spaceId !== -1) {       // a second finger during a Space press: not a slide
                 // WHY only forget, never virtualKeyCancel: Qt has already typed the first Space and pressed the
                 // second finger's key, which a cancel would now throw away. While sliding, the new finger is ignored.
@@ -596,8 +751,14 @@ Item {
             }
             var im = InputContext.inputEngine.inputMethod
             root.syncProfile()
-            if (!im || typeof im.finishSwipe !== "function" || !im.isReady()
-                    || !im.isReadyForLayout(root.letterKeys()))
+            if (!im || typeof im.finishSwipe !== "function")
+                return
+            if (!im.isReady()) {
+                // Swiping is off. Stock tapping stays untouched; watch quietly in case this becomes a clear swipe.
+                root.beginLanguageHint(im, touchPoints[0])
+                return
+            }
+            if (!im.isReadyForLayout(root.letterKeys()))
                 return
             // WHY: no swiping in password fields: the trail would show the password's shape on screen and
             // the guess bar would show the guessed word. Plain tapping still works. (Not ImhNoPredictiveText:
@@ -624,6 +785,10 @@ Item {
         }
 
         function onUpdated(touchPoints) {
+            if (root.hintId !== -1) {
+                root.updateLanguageHint(touchPoints)
+                return
+            }
             if (root.spaceId !== -1) {
                 root.updateSpaceSlide(touchPoints)
                 return
@@ -656,6 +821,10 @@ Item {
         }
 
         function onReleased(touchPoints) {
+            if (root.hintId !== -1) {
+                root.finishLanguageHint(touchPoints)
+                return
+            }
             if (root.spaceId !== -1) {
                 // Lifting ends the slide. A slide already cancelled Space, so nothing is typed; a plain tap was
                 // never touched here and Qt types its space as usual.
@@ -679,7 +848,8 @@ Item {
         }
 
         function onCanceled(touchPoints) {
-            if (root.trackedPoint(touchPoints) || root.pointById(touchPoints, root.spaceId))
+            if (root.trackedPoint(touchPoints) || root.pointById(touchPoints, root.spaceId)
+                    || root.pointById(touchPoints, root.hintId))
                 root.cancelGesture()
         }
     }

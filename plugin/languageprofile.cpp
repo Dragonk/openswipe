@@ -236,7 +236,7 @@ ProfileSnapshot resolveProfile(const QString &locale, const QString &layoutId, c
         p.regionalPolicyVersion=RegionalPolicyVersion;
         return english(p,root);
     }
-    if (!QStringList{"es","fr","de"}.contains(p.effectiveLanguage)) return unavailable(p,"Unsupported language");
+    if (!QStringList{"es","fr","de"}.contains(p.effectiveLanguage)) return unavailable(p,UnsupportedLanguageReason);
     // WHY no opt-in: the existing Qt language selection is the owner's approved selection contract.
     const auto m=readObject(QDir(root).filePath(p.effectiveLanguage+".json"));
     if (m.isEmpty()) return unavailable(p,"Language pack manifest missing or invalid");

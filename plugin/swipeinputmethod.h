@@ -77,6 +77,12 @@ public:
     bool selectionListRemoveItem(QVirtualKeyboardSelectionListModel::Type type, int index) override;
     Q_INVOKABLE bool isReady() const;
     Q_INVOKABLE bool isReadyForLayout(const QVariantList &keys) const;
+    // Issue #27: when the language cannot swipe, a clear swipe gesture earns a short explanation (see SwipeCapture.qml).
+    // True only for "this language has no swipe support" in a field where showing text is allowed; every other reason
+    // swiping is off (missing pack, password field, non-Latin mode) stays silent.
+    Q_INVOKABLE bool languageNoteApplicable() const;
+    // The note's words, or "" when none applies. `enabledLocales` = the keyboard's enabled languages, as Qt names them.
+    Q_INVOKABLE QString languageNote(const QStringList &enabledLocales) const;
     Q_INVOKABLE int beginSwipe();
     Q_INVOKABLE bool validateSwipe(int generation);
     Q_INVOKABLE void finishSwipe(const QVariantList &points, const QVariantList &keys, int generation);

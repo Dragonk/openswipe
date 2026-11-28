@@ -484,6 +484,8 @@ private Q_SLOTS:
         QTRY_VERIFY_WITH_TIMEOUT(key(QStringLiteral("й")), 5000);
         QTest::qWait(200);
         QVERIFY(!named(QStringLiteral("swipeSuggestionStrip")));
+        // Issue #27 review: another alphabet gets no note-only layer either (the layer is only for Latin languages).
+        QVERIFY(!named(QStringLiteral("swipeLayer")));
         swipe(QStringLiteral("йцу"));
         QCOMPARE(text().size(), 1); // KDE's own behaviour
     }

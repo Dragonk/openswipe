@@ -63,7 +63,8 @@ private slots:
         const QString desktop = swipekb::unsupportedLanguageNote(itOnly, yes, false);
         QVERIFY2(desktop.contains("System Settings"), qPrintable(desktop));
         const QString flatpak = swipekb::unsupportedLanguageNote(itOnly, yes, true);
-        QVERIFY2(flatpak.contains("OpenSwipe's language settings"), qPrintable(flatpak));
+        QVERIFY2(flatpak.endsWith("To add one, run in Konsole: flatpak run --command=kcmshell6 org.itsdestin.SwipeKeyboard kcm_plasmakeyboard"), qPrintable(flatpak));
+        QVERIFY(!flatpak.contains("Help"));
         QVERIFY(!flatpak.contains("System Settings"));
         // An enabled swipe language whose pack is missing is NOT one tap away.
         QVERIFY(!swipekb::unsupportedLanguageNote(itAndFr, no, false).contains("Tap"));
@@ -92,7 +93,7 @@ private slots:
         const QString none = im.languageNote(itAndFr);
         QVERIFY2(none.contains("System Settings"), qPrintable(none));
         qputenv("FLATPAK_ID", "org.itsdestin.SwipeKeyboard");
-        QVERIFY(im.languageNote(itOnly).contains("OpenSwipe's language settings"));
+        QVERIFY(im.languageNote(itOnly).contains("kcm_plasmakeyboard"));
         qunsetenv("FLATPAK_ID");
         // With the real pack folder from the test fixture, French is one tap away. Skipped when the fixture is absent.
         const QString packs = qEnvironmentVariable("SWIPEKB_TEST_LANGUAGE_PACKS");

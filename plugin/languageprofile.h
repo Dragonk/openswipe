@@ -35,6 +35,9 @@ QString unsupportedLanguageNote(const QStringList &enabledLocales, const std::fu
 // True only inside OpenSwipe's own Flatpak (FLATPAK_ID is exactly its app id). Callers read this once and pass it in.
 bool runningInOpenSwipeFlatpak();
 QString canonicalLocale(const QString &locale);
+// True when the language (any spelling: "it_IT", "pl", "ru-RU") is written in the Latin alphabet. False for Cyrillic, Greek,
+// Devanagari, Han... and for a language Qt does not know. Used so the swipe note only ever appears for Latin languages.
+bool isLatinScriptLanguage(const QString &locale);
 // Path of <dir>/swipe-model.bin when its size and SHA-256 equal the pin in assets.lock.json ("trained_models.swipe"),
 // else an empty string (the engine then runs geometry-only). resolveProfile() puts the verified file in the
 // snapshot as asset "swipeModel" (English: <modelRoot>/language-packs, then <modelRoot>; other languages: the pack folder).

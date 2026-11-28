@@ -546,7 +546,7 @@ private Q_SLOTS:
         QVERIFY2(add.contains(QStringLiteral("Add one in")), qPrintable(add));
         QVERIFY(m_controller->languageNote({}).contains(QStringLiteral("Add one in")));
         qputenv("FLATPAK_ID", "org.itsdestin.SwipeKeyboard");
-        QVERIFY(m_controller->languageNote({}).contains(QStringLiteral("OpenSwipe's language settings")));
+        QVERIFY(m_controller->languageNote({}).contains(QStringLiteral("kcm_plasmakeyboard")));
         qunsetenv("FLATPAK_ID");
         // The words are the shared sentence, the same as the Qt Virtual Keyboard front end shows.
         QCOMPARE(add, swipekb::unsupportedLanguageNote({QStringLiteral("it_IT")}, yes, false));
@@ -566,6 +566,19 @@ private Q_SLOTS:
         // A layout the engine does not know (Cyrillic and others): a different problem, no note.
         m_controller->setLayout(QStringLiteral("org.kde.plasma.keyboard.ru_RU/mobile-jcuken"));
         QVERIFY(!m_controller->languageNoteApplicable());
+        // Review: another alphabet never earns the note, even under a layout id that looks like "qwerty".
+        for (const char *locale : {"ru_RU", "el_GR", "hi_IN"}) {
+            m_controller->setLayout(QStringLiteral("org.kde.plasma.keyboard.%1/mobile-qwerty").arg(QLatin1String(locale)));
+            m_editor->m_locale = QLatin1String(locale);
+            Q_EMIT m_editor->localeChanged();
+            QVERIFY2(!m_controller->languageNoteApplicable(), locale);
+            QVERIFY2(m_controller->languageNote({QStringLiteral("org.kde.plasma.keyboard.fr/mobile-azerty")}).isEmpty(), locale);
+        }
+        // ...while a Latin one under the same kind of id does.
+        m_controller->setLayout(QStringLiteral("org.kde.plasma.keyboard.pl_PL/mobile-qwerty"));
+        m_editor->m_locale = QStringLiteral("pl_PL");
+        Q_EMIT m_editor->localeChanged();
+        QVERIFY(m_controller->languageNoteApplicable());
         // A supported language is never "unsupported".
         m_controller->setLayout(QStringLiteral("org.kde.plasma.keyboard.de_DE/mobile-qwertz"));
         m_editor->m_locale = QStringLiteral("de_DE");

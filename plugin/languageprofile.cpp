@@ -11,6 +11,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLocale>
 #include <QRegularExpression>
 #include <QResource>
 #include <map>
@@ -36,6 +37,16 @@ QString canonicalLocale(const QString &locale)
     if (parts.size()>1 && parts[1]=="Latn" && QStringList{"en","es","fr","de"}.contains(parts[0])) parts.removeAt(1);
     return parts.join('-');
 }
+bool isLatinScriptLanguage(const QString &locale)
+{
+    // WHY QLocale's own script table: it is the platform's knowledge of which alphabet a language is written in (Russian
+    // Cyrillic, Greek Greek, Hindi Devanagari), so this list never has to be kept by hand. An unknown language comes back as the
+    // "C" locale, which reports Latin; that must not count, so it is refused here.
+    const QString language = canonicalLocale(locale).section('-', 0, 0);
+    if (language.isEmpty()) return false;
+    const QLocale l(language);
+    return l.language() != QLocale::C && l.script() == QLocale::LatinScript;
+}
 bool runningInOpenSwipeFlatpak()
 {
     // WHY the exact app id and the variable only (CI 2026-11-27): /.flatpak-info and a bare FLATPAK_ID are also true inside
@@ -60,10 +71,11 @@ QString unsupportedLanguageNote(const QStringList &enabledLocales, const std::fu
     // WHY a different sentence in the Flatpak: its keyboard has its own language list; the desktop's System Settings
     // page does not reach it. `flatpak` is decided once by the caller (runningInOpenSwipeFlatpak()), so tests are exact.
     // WHY not "the keyboard's language settings": on a tablet that phrase leads nowhere findable. The Flatpak adds English
-    // itself when the system language cannot swipe, so reaching this line means the person removed it; the download page's
-    // Help section says where to put it back.
+    // itself when the system language cannot swipe, so reaching this line means the person removed it. WHY the exact command
+    // (review 2026-11-27): "see Help on its download page" is a dead end on a tablet with no other device at hand; the
+    // command can be typed into Konsole right now. It is the same command the README and `swipe-keyboard check` print.
     if (flatpak)
-        return base+QStringLiteral("Add one in OpenSwipe's language settings (see Help on its download page).");
+        return base+QStringLiteral("To add one, run in Konsole: flatpak run --command=kcmshell6 org.itsdestin.SwipeKeyboard kcm_plasmakeyboard");
     return base+QStringLiteral("Add one in System Settings \u2192 Keyboard \u2192 On-Screen Keyboard.");
 }
 static QString localPath(const QString &root, const QString &relative)
@@ -266,6 +278,11 @@ ProfileSnapshot resolveProfile(const QString &locale, const QString &layoutId, c
         p.regionalPolicyVersion=RegionalPolicyVersion;
         return english(p,root);
     }
+    // WHY the script check comes first (issue #27 review): the swipe note says "add a supported language", which is only
+    // sensible for a Latin-alphabet language the keyboard could be switched away from. Russian, Greek, Hindi... are another
+    // problem (another alphabet), so even a layout id that looks like "qwerty" must never earn that note.
+    if (!QStringList{"es","fr","de"}.contains(p.effectiveLanguage) && !isLatinScriptLanguage(p.effectiveLanguage))
+        return unavailable(p,"Unsupported script; these profiles declare Latin only");
     if (!QStringList{"es","fr","de"}.contains(p.effectiveLanguage)) return unavailable(p,UnsupportedLanguageReason);
     // WHY no opt-in: the existing Qt language selection is the owner's approved selection contract.
     const auto m=readObject(QDir(root).filePath(p.effectiveLanguage+".json"));

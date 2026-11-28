@@ -24,6 +24,7 @@ LOCALE_TABLE = (
     ({'LC_MESSAGES': 'de_DE', 'LANG': 'en_US', 'LC_NUMERIC': 'it_IT'}, 'de_DE'), ({'LC_NUMERIC': 'it_IT'}, 'en_US'),
     ({'LANG': 'en_US.UTF-8', 'LANGUAGE': 'it'}, 'it'), ({'LANG': 'en_US', 'LANGUAGE': 'pl:en'}, 'pl'),
     ({'LANG': 'en_US', 'LANGUAGE': 'en_GB'}, 'en_GB'), ({'LANG': 'en_US', 'LANGUAGE': 'en'}, 'en_US'),
+    ({'LANG': 'en_us', 'LANGUAGE': 'en_US'}, 'en_us'),     # same region, spelled in another case: no override
     ({'LANG': 'en_US', 'LANGUAGE': 'en:it'}, 'en_US'),
     ({'LANG': 'no_NO.UTF-8'}, 'nb_NO'), ({'LANG': 'iw_IL'}, 'he_IL'), ({'LANG': 'in_ID'}, 'id_ID'),
     ({'LANG': 'en_US', 'LANGUAGE': 'no'}, 'nb'), ({'LANG': 'zh-CN'}, 'zh_CN'), ({'LANG': 'pt-BR.UTF-8'}, 'pt_BR'),
@@ -179,6 +180,14 @@ class LanguageAdviceTests(unittest.TestCase):
         self.assertIn('OpenSwipe enabled. Keyboard languages: it_IT (swipe not available).', text)
         _, text = self.run_main('enable', self.env(LANG='en_US.UTF-8'))
         self.assertIn('OpenSwipe enabled. Swipe works in English, Spanish, French and German', text)
+        self.assertNotIn('assumed', text)
+
+    def test_enable_keeps_the_english_is_assumed_caveat(self):
+        # Review: with no language variables anywhere, English is only a guess; the success line must still say so.
+        self.systemctl.return_value = mock.Mock(returncode=1, stdout='')
+        _, text = self.run_main('enable', self.env())
+        self.assertIn('OpenSwipe enabled. Swipe works in English, Spanish, French and German', text)
+        self.assertIn('No language setting was found in this terminal, so English is assumed.', text)
 
 
 if __name__ == '__main__':

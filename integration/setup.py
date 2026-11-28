@@ -180,8 +180,10 @@ def system_locale_name(env):
     first = _plain((env.get('LANGUAGE') or '').split(':')[0])
     if first and first not in ('C', 'POSIX'):
         lang_parts, first_parts = lang.split('_'), first.split('_')
+        # WHY case-insensitive (review): "LANG=en_us LANGUAGE=en_US" is the same region spelled two ways, not a contradiction;
+        # packaging/flatpak/launch.py already compares this way, and both must answer alike.
         if (first_parts[0].lower() != lang_parts[0].lower() or
-                (len(first_parts) > 1 and first_parts[1:] != lang_parts[1:])):
+                (len(first_parts) > 1 and [x.lower() for x in first_parts[1:]] != [x.lower() for x in lang_parts[1:]])):
             return first
     return 'en_US' if lang in ('C', 'POSIX') else lang
 
@@ -227,6 +229,10 @@ def _kconfig_list(value):
     return [item.strip() for item in items if item.strip()]
 
 
+# WHY a constant: `check` prints it inside the summary and `enable` must repeat it in its own success line (see main()).
+ENGLISH_ASSUMED_NOTE = 'No language setting was found in this terminal, so English is assumed.'
+
+
 def keyboard_locales(env, run=None, notes=None):
     """The languages the on-screen keyboard will offer, in the order Plasma Keyboard uses them.
 
@@ -264,7 +270,7 @@ def keyboard_locales(env, run=None, notes=None):
         return locales
     language_env, guessed = session_language_env(env, run)
     if guessed and notes is not None:
-        notes.append('No language setting was found in this terminal, so English is assumed.')
+        notes.append(ENGLISH_ASSUMED_NOTE)
     return [system_locale_name(language_env)]
 
 
@@ -952,6 +958,10 @@ def main():
                 print(advice)
         enabled = 'OpenSwipe enabled. ' + (f'{summary} {advice}' if advice else summary if unreadable else
                   f'Swipe works in {SWIPE_LANGUAGE_NAMES}; switch languages with the \U0001F310 key.')
+        # WHY (review): when nothing named a language and English was only assumed, the happy-path line above would hide
+        # that guess (check shows it). Say it here too, so a person on another language is not told all is well.
+        if ENGLISH_ASSUMED_NOTE in summary and ENGLISH_ASSUMED_NOTE not in enabled:
+            enabled += ' ' + ENGLISH_ASSUMED_NOTE
         print({'check': 'Compatibility checks passed. Touch activation and typing still need a real KDE session test.',
                'enable': enabled,
                'disable': 'OpenSwipe disabled; settings still owned by setup were restored.'}[args.action])

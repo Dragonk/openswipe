@@ -334,10 +334,10 @@ Item {
         var strip = findStrip();
         if (strip && strip.height > 0 && strip.width > 0) {
             var p = strip.mapToItem(root, 0, 0);
-            return { x: p.x, y: p.y, w: strip.width, h: strip.height };
+            return { x: p.x, y: p.y, w: strip.width, h: strip.height, overBar: true };
         }
         if (root.width > 0 && root.height > 0)
-            return { x: 0, y: 0, w: root.width, h: Math.min(root.height, 48) };
+            return { x: 0, y: 0, w: root.width, h: Math.min(root.height, 48), overBar: false };
         return null;
     }
 
@@ -351,6 +351,9 @@ Item {
                 return;
         }
         languageNoteText = text;
+        // WHY the note only takes touches while it covers our suggestion row: that row's cells are tappable, and a tap
+        // through a note that ignored touches would insert a word nobody can see. Over the keys touches still pass through.
+        noteItem.overBar = spot.overBar === true;
         noteItem.x = spot.x;
         noteItem.y = spot.y;
         noteItem.width = spot.w;
@@ -367,6 +370,7 @@ Item {
         noteTimer.stop();
         if (noteItem.visible)
             noteItem.visible = false;
+        noteItem.overBar = false;
         if (languageNoteText !== "")
             languageNoteText = "";
     }
@@ -380,6 +384,8 @@ Item {
     Connections {
         target: root.controller
         function onReadyChanged() { root.hideNote() }
+        // WHY: new suggestions mean the note no longer matches what it covers; never leave it hiding them.
+        function onCandidatesChanged() { if (root.noteItem && root.noteItem.overBar) root.hideNote() }
     }
 
     SystemPalette { id: notePalette; colorGroup: SystemPalette.Active }
@@ -390,8 +396,15 @@ Item {
         Rectangle {
             objectName: "swipeLanguageNote"
             visible: false
-            enabled: false
+            // WHY: true only while covering the suggestion row; then it swallows a tap and hides (never types a suggestion).
+            property bool overBar: false
+            enabled: overBar
             z: 3
+            MouseArea {
+                objectName: "swipeLanguageNoteCatcher"
+                anchors.fill: parent
+                onPressed: (mouse) => { mouse.accepted = true; root.hideNote() }
+            }
             readonly property real wantedHeight: measure.implicitHeight + 16
             color: notePalette.window
             Text {
@@ -399,7 +412,8 @@ Item {
                 visible: false
                 width: parent.width - 16
                 text: root.languageNoteText
-                wrapMode: Text.WordWrap
+                // WHY wrap anywhere if needed: the Flatpak sentence ends in a long command that must never be cut off on a narrow keyboard.
+                wrapMode: Text.Wrap
                 font.pixelSize: 14
             }
             Text {
@@ -410,7 +424,8 @@ Item {
                 color: notePalette.windowText
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
-                wrapMode: Text.WordWrap
+                // WHY wrap anywhere if needed: the Flatpak sentence ends in a long command that must never be cut off on a narrow keyboard.
+                wrapMode: Text.Wrap
                 fontSizeMode: Text.Fit
                 minimumPixelSize: 11
                 font.pixelSize: 14

@@ -55,6 +55,62 @@ def follow_dark_mode(config_home, dark):
     elif target.exists():
         target.unlink()
 
+# English as a second language (issue #27, Destin 2026-11-27: "Flatpak only; native package leaves computer's keyboard
+# settings alone").
+# WHY: this app keeps its OWN Plasma Keyboard settings file (empty at first), and with it empty Plasma Keyboard uses the
+# computer's language and ignores the language list in System Settings. Swiping only exists in English, Spanish, French and
+# German, so on any other computer language the keyboard typed but a swipe produced a single letter, with no hint why. So
+# when the file has no language choice yet AND the computer's language cannot swipe, we write "computer language, then
+# English": their language stays first, and the globe key appears so they can reach English. A choice already in the file
+# is never touched (person or the language settings window put it there). Gaming Mode's background program reads this same
+# file, so it now also sees English as enabled, which is what we want there. If the computer's language has no keyboard
+# layout in Qt at all, Plasma Keyboard would have shown every layout; with the list it shows English only, which is still
+# predictable and swipes, and the language settings window can add more.
+SWIPE_LANGUAGES = ('en', 'es', 'fr', 'de')
+LOCALE_SHAPE = re.compile(r'^[A-Za-z]{2,3}(_[A-Za-z0-9]+)?$')
+
+
+def system_locale(env):
+    """The computer's locale the way Plasma Keyboard reads it (Qt.locale().name): 'xx_YY', with 'C'/'POSIX'/empty as en_US."""
+    raw = next((env[k] for k in ('LC_ALL', 'LC_MESSAGES', 'LANG') if env.get(k)), '')
+    name = raw.split('.')[0].split('@')[0]
+    return 'en_US' if name in ('', 'C', 'POSIX') else name
+
+
+def add_english_second(config_home, env):
+    """Write enabledLocales=<computer language>,en_US into our private plasmakeyboardrc when it has no choice yet and the
+    computer's language cannot swipe. Returns True when it wrote. Other lines in the file are kept as they were."""
+    locale = system_locale(env)
+    if not LOCALE_SHAPE.match(locale) or locale.split('_')[0].lower() in SWIPE_LANGUAGES:
+        return False   # a swipe-capable language (or something we cannot read safely): nothing to add
+    target = Path(config_home) / 'plasmakeyboardrc'
+    lines = target.read_text(errors='replace').splitlines() if target.exists() else []
+    group = None
+    general_at = None   # index of the [General] header
+    key_at = None       # index of an enabledLocales line inside [General]
+    for number, line in enumerate(lines):
+        text = line.strip()
+        if text.startswith('[') and text.endswith(']'):
+            group = text
+            if group == '[General]' and general_at is None:
+                general_at = number
+        elif group == '[General]' and re.match(r'enabledLocales\s*=', text):
+            if text.split('=', 1)[1].strip():
+                return False   # the person already chose languages: never override
+            key_at = number
+    new_line = 'enabledLocales=' + locale + ',en_US'
+    if key_at is not None:
+        lines[key_at] = new_line
+    elif general_at is not None:
+        lines.insert(general_at + 1, new_line)
+    else:
+        lines += (['']  if lines else []) + ['[General]', new_line]
+    target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    new = target.with_name('plasmakeyboardrc.new')
+    new.write_text('\n'.join(lines) + '\n')
+    new.replace(target)   # WHY replace: the keyboard never sees a half-written file
+    return True
+
 
 def main():
     if not Path('/.flatpak-info').is_file() or os.environ.get('FLATPAK_ID') != 'org.itsdestin.SwipeKeyboard':
@@ -81,6 +137,10 @@ def main():
             follow_dark_mode(config_home, prefers_dark())
         except OSError:
             pass   # WHY: colours are cosmetic; a keyboard must still start
+        try:
+            add_english_second(config_home, os.environ)
+        except OSError:
+            pass   # WHY: the extra language is a convenience; a keyboard must still start
     env = dict(os.environ)
     for key in ('QML_IMPORT_PATH', 'QML2_IMPORT_PATH'):
         env[key] = '/app/share/swipe-keyboard/qml:/app/lib/qml:/usr/lib/qml'

@@ -1,5 +1,19 @@
 # Changes
 
+## Next release (not yet versioned)
+
+- **A note when you swipe in a language that can't swipe.** Swiping works in English, Spanish, French and German; in any
+  other keyboard language the keyboard now says so instead of typing a single letter (issue #27).
+- **Flatpak: English is added as a second language** when the computer's language can't swipe, so swiping works and the globe
+  key reaches English. A language you already chose is never changed. The regular package leaves your settings alone.
+- **`swipe-keyboard check` shows the keyboard's language** and says when it can't swipe.
+- **Flatpak commands work for whole-computer installs.** Every `flatpak run --user …` in the guides is now `flatpak run …`,
+  which finds the app whether it was installed for you or for the whole computer.
+- **The bare `.flatpak` file finds Flathub:** installing it on a computer without Flathub now offers to add it, instead of
+  failing on the missing KDE runtime.
+- **The Flatpak's entry in System Settings is "OpenSwipe (Flatpak)"**, so it can't be confused with the regular package's
+  "OpenSwipe". The Flatpak also has a `swipe-keyboard` command that explains it needs no `enable`/`disable`.
+
 ## v0.6.1-1
 
 > **Installed before 30 October 2026 (older than version 0.5.1-1)?** Install it once more (README, Install). Older

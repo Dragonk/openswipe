@@ -41,4 +41,4 @@ Run `bash install.sh` again to add or remove Gaming Mode. `--block-outside` or `
 flatpak install --user ~/Downloads/swipe-keyboard-0.6.1-1-x86_64.flatpak
 ```
 
-Then select OpenSwipe in **System Settings → Virtual Keyboard**. To update, install a newer file. Remove with `flatpak uninstall --user org.itsdestin.SwipeKeyboard`. Before choosing it, you can read what changes with `flatpak run --user --command=swipe-keyboard-setup org.itsdestin.SwipeKeyboard` (read-only; the installer's route does not require it).
+Then select **OpenSwipe (Flatpak)** in **System Settings → Virtual Keyboard**. To update, install a newer file. Remove with `flatpak uninstall --user org.itsdestin.SwipeKeyboard` (installed for the whole computer instead? `flatpak uninstall org.itsdestin.SwipeKeyboard`). Before choosing it, you can read what changes with `flatpak run --command=swipe-keyboard-setup org.itsdestin.SwipeKeyboard` (read-only; the installer's route does not require it).

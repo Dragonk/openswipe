@@ -138,6 +138,18 @@ private slots:
                  {"lol", "en"}, {"idk", "en"}, {"jaja", "es"}, {"mdr", "fr"}, {"vllt", "de"}})
             QVERIFY2(offeredUnprompted(word, language), word);
     }
+    void onlyLatinScriptLanguagesEarnTheUnsupportedLanguageReason() {
+        // Issue #27 review: the swipe note's reason must never fire for another alphabet, even with a "qwerty" layout id.
+        QTemporaryDir dir;
+        for (const auto &l : {"it_IT", "pl", "pt-BR", "nl", "tr_TR", "sv"}) {
+            QVERIFY2(isLatinScriptLanguage(l), l);
+            QCOMPARE(resolveProfile(l,"qwerty","Latin",dir.path()).unavailableReason, QString(UnsupportedLanguageReason));
+        }
+        for (const auto &l : {"ru_RU", "el_GR", "hi_IN", "uk", "ar", "he_IL", "ja_JP", "zh_CN", "ko", "xx", ""}) {
+            QVERIFY2(!isLatinScriptLanguage(l), l);
+            QVERIFY2(resolveProfile(l,"qwerty","Latin",dir.path()).unavailableReason != QString(UnsupportedLanguageReason), l);
+        }
+    }
     void failsClosed() {
         QTemporaryDir dir;
         auto p = resolveProfile("es_ES", "qwerty", "Latin", dir.path(), 2);

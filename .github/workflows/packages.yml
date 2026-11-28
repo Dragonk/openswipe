@@ -768,7 +768,10 @@ jobs:
           tar -xzf "prepared/swipe-keyboard-$PACKAGE_VERSION-flatpak-build-inputs.tar.gz" -C prepared
           python3 packaging/flatpak/build.py flatpak-build --repo flatpak-repo --ci-manifest prepared/flatpak-inputs/manifest.json ${{ steps.cachepolicy.outputs.restore == 'true' && '--ccache' || '' }}
           mkdir release evidence
-          flatpak build-bundle --arch=x86_64 flatpak-repo "release/swipe-keyboard-$PACKAGE_VERSION-x86_64.flatpak" org.itsdestin.SwipeKeyboard master
+          # WHY --runtime-repo (issue #27): without it the bare file cannot say where its KDE runtime comes from, so on a computer
+          # without Flathub "flatpak install file" failed with "requires the runtime org.kde.Platform ... not found". It only adds a
+          # pointer to the bundle's metadata; the app content and the signed update repo are unchanged.
+          flatpak build-bundle --arch=x86_64 --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo flatpak-repo "release/swipe-keyboard-$PACKAGE_VERSION-x86_64.flatpak" org.itsdestin.SwipeKeyboard master
           cp "prepared/swipe-keyboard-$PACKAGE_VERSION-flatpak-build-inputs.tar.gz" release/
       - name: Report peak memory and compiler-cache use
         if: ${{ always() }}
@@ -838,7 +841,10 @@ jobs:
           test -f gaming/helper/swipekb_helper/__main__.py || { echo 'gaming/helper/swipekb_helper/__main__.py is missing: the Gaming Mode helper is not in this commit.' >&2; exit 1; }
           python3 packaging/flatpak/build.py helper-build --repo helper-repo --ci-manifest packaging/flatpak/org.itsdestin.SwipeKeyboard.GamingHelper.json
           mkdir helper-bundle
-          flatpak build-bundle --arch=x86_64 helper-repo helper-bundle/helper.flatpak org.itsdestin.SwipeKeyboard.GamingHelper master
+          # WHY --runtime-repo (issue #27): without it the bare file cannot say where its KDE runtime comes from, so on a computer
+          # without Flathub "flatpak install file" failed with "requires the runtime org.kde.Platform ... not found". It only adds a
+          # pointer to the bundle's metadata; the app content and the signed update repo are unchanged.
+          flatpak build-bundle --arch=x86_64 --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo helper-repo helper-bundle/helper.flatpak org.itsdestin.SwipeKeyboard.GamingHelper master
       - name: Install the helper bundle and check its permissions
         run: |
           flatpak install --user --noninteractive -y helper-bundle/helper.flatpak

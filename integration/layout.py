@@ -31,7 +31,31 @@ HOOK = '''
 '''
 
 
-def patch_layout(source):
+# Issue #27, found on a real Fedora VM (2026-11-27): the note had no way to appear in Italian, because only the four swipe
+# languages got a hook. This one is for every OTHER Latin layout. WHY it must stay this small: it does NOT replace
+# createInputMethod, so those users keep Qt's own input method (and its Hunspell suggestions) exactly as today; it only
+# starts a gesture watcher that, after an unmistakable swipe, drops the stray letter and shows the note. SwipeCapture is told
+# `noteOnly`, which switches off everything else it does (swipe typing, Space slide, guess-bar changes).
+NOTE_HOOK = '''
+    // WHY a note-only hook: this language cannot swipe. Typing is untouched; a clear swipe earns a short explanation.
+    property Item swipeCapture: null
+    Component.onCompleted: {
+        // WHY every step guarded: a problem here must never break typing in this language, so it just does nothing.
+        try {
+            var c = Qt.createComponent("SwipeKeyboard", "SwipeCapture")
+            var words = Qt.createQmlObject('import QtQuick; import SwipeKeyboard; LanguageNoteText {}', swipeLayout, "swipe-note-text")
+            if (c.status === Component.Ready && words)
+                swipeCapture = c.createObject(keyboard.keyboardInputArea,
+                    { layoutItem: swipeLayout, touchArea: keyboard.keyboardInputArea, noteOnly: true, noteSource: words })
+        } catch (e) {
+            console.warn("OpenSwipe language note unavailable:", e)
+        }
+    }
+    Component.onDestruction: if (swipeCapture) swipeCapture.destroy()
+'''
+
+
+def patch_layout(source, note_only=False):
     """Preserve upstream bytes/keys; accept only an uncustomised Latin KeyboardLayout root."""
     # WHY strip only for inspection, preserving offsets: braces/keywords in quoted keys and comments
     # are not QML structure. Never rewrite the physical source while validating the hook location.
@@ -61,7 +85,17 @@ def patch_layout(source):
     if (re.search(r'\b(?:id|inputMethod)\s*:', properties) or re.search(r'\bid\s*:\s*swipeLayout\b', code) or
             any(token in code for token in ('createInputMethod', 'sharedLayouts', 'Component.onCompleted', 'Component.onDestruction'))):
         raise ValueError('Latin layout already has custom integration; refusing to replace it.')
-    return source[:match.end()] + '\n    id: swipeLayout' + source[match.end():end] + HOOK + source[end:]
+    return source[:match.end()] + '\n    id: swipeLayout' + source[match.end():end] + (NOTE_HOOK if note_only else HOOK) + source[end:]
+
+
+def has_latin_letter_keys(source):
+    """True when the layout's keys include (nearly) the whole a-z alphabet as plain letter keys.
+
+    WHY (issue #27 review): Hindi's stock layout declares the Latin input mode but its keys are Devanagari, so a swipe note
+    there would be nonsense. Counting actual key labels is robust against any layout's name or declared mode. 20 of 26
+    (not all 26) so layouts that omit a rarely used letter still count."""
+    letters = set(re.findall(r'\btext\s*:\s*"([A-Za-z])"', source))
+    return len({letter.lower() for letter in letters}) >= 20
 
 
 def patch_english(source):
@@ -75,6 +109,7 @@ def prepare_overrides(stock):
     if not (stock / 'en_US').is_dir():
         raise ValueError('Stock Plasma Keyboard English layouts are missing.')
     targets = re.compile(r'(?:en_(?:US|GB)|(?:es|fr|de)(?:_[A-Za-z]{4})?(?:_(?:[A-Z]{2}|[0-9]{3}))?)')
+    note_only_names = re.compile(r'[a-z]{2,3}(?:_[A-Za-z]{4})?(?:_(?:[A-Z]{2}|[0-9]{3}))?')
     overrides = {}
     for folder in sorted(stock.iterdir()):
         if not folder.is_dir() or not targets.fullmatch(folder.name):
@@ -91,6 +126,29 @@ def prepare_overrides(stock):
             overrides[folder.name] = patch_layout(main.read_text())
         except (OSError, ValueError) as error:
             raise ValueError(f'{folder.name}: {error}') from error
+    # The note-only set (issue #27): every other Latin layout. WHY errors are skipped here and nowhere above: a layout we do
+    # not recognise just keeps working as stock, and this optional note must never be able to block swiping in the four
+    # supported languages (a failure above still aborts, as before).
+    for folder in sorted(stock.iterdir()):
+        if not folder.is_dir() or folder.name in overrides or not note_only_names.fullmatch(folder.name):
+            continue
+        # WHY not English/Spanish/French/German variants: those are swipe languages (or variants of them that stock-handle
+        # differently); telling their users "swipe works in English..." would be wrong.
+        if folder.name.split('_')[0] in ('en', 'es', 'fr', 'de'):
+            continue
+        try:
+            main = folder / 'main.qml'
+            if not main.is_file():
+                marker = folder / 'main.fallback'
+                if not marker.is_file() or marker.read_text().strip():
+                    continue
+                main = stock / 'fallback/main.qml'
+            text = main.read_text()
+            if not has_latin_letter_keys(text):
+                continue    # e.g. hi_IN: declares Latin but has no Latin keys, so a hook would only add a useless note
+            overrides[folder.name] = patch_layout(text, note_only=True)
+        except (OSError, ValueError, UnicodeDecodeError):
+            continue
     return overrides
 
 

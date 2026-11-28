@@ -90,6 +90,21 @@ add_test(NAME plugin_spacebarslide COMMAND tst_spacebarslide)
 # WHY private folders: a test must never read or write the real keyboard's data in ~/.local/share/swipe-keyboard.
 set_tests_properties(plugin_spacebarslide PROPERTIES ENVIRONMENT
     "QT_QPA_PLATFORM=offscreen;QT_IM_MODULE=qtvirtualkeyboard;SWIPEKB_DATA=${CMAKE_CURRENT_BINARY_DIR}/test-data-spacebarslide;HOME=${CMAKE_CURRENT_BINARY_DIR}/test-home-spacebarslide;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-home-spacebarslide/.local/share;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-home-spacebarslide/.config;XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-home-spacebarslide/.cache")
+# Issue #27: the note shown after a swipe in a language that cannot swipe. The first drives SwipeCapture.qml with real
+# touch events, the second checks the words and the "never in password fields" rule on the real input method.
+qt_add_executable(tst_languagehint tests/tst_languagehint.cpp)
+target_compile_definitions(tst_languagehint PRIVATE SWIPEKB_CAPTURE_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}/SwipeCapture.qml")
+target_link_libraries(tst_languagehint PRIVATE Qt6::Quick Qt6::Qml Qt6::VirtualKeyboard Qt6::Test)
+add_test(NAME plugin_languagehint COMMAND tst_languagehint)
+qt_add_executable(tst_languagenote tests/tst_languagenote.cpp)
+target_include_directories(tst_languagenote PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(tst_languagenote PRIVATE swipekeyboard Qt6::Quick Qt6::Qml Qt6::VirtualKeyboard Qt6::Test)
+add_test(NAME plugin_languagenote COMMAND tst_languagenote)
+# WHY private folders: a test must never read or write the real keyboard's data in ~/.local/share/swipe-keyboard.
+foreach(t languagehint languagenote)
+    set_tests_properties(plugin_${t} PROPERTIES ENVIRONMENT
+        "SWIPEKB_TEST_LANGUAGE_PACKS=${SWIPEKB_TEST_LANGUAGE_PACKS};QT_QPA_PLATFORM=offscreen;QT_IM_MODULE=qtvirtualkeyboard;QT_VIRTUALKEYBOARD_DESKTOP_DISABLE=1;SWIPEKB_DATA=${CMAKE_CURRENT_BINARY_DIR}/test-data-${t};HOME=${CMAKE_CURRENT_BINARY_DIR}/test-home-${t};XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-home-${t}/.local/share;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-home-${t}/.config;XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-home-${t}/.cache")
+endforeach()
 qt_add_executable(test_prediction ../engine/tests/test_prediction.cpp)
 target_link_libraries(test_prediction PRIVATE swipekb_engine Qt6::Test)
 # WHY: test_prediction.cpp reads the neural-model fixtures in tests/data (the features build already defines this);
@@ -130,7 +145,7 @@ qt_add_qml_module(swipekeyboard
     OUTPUT_DIRECTORY ${SWIPEKB_QML_DIR}/SwipeKeyboard
     QML_FILES SwipeCapture.qml
     SOURCES swipeinputmethod.h swipeinputmethod.cpp nextwordworker.h nextwordworker.cpp windowblur.h windowblur.cpp
-            learningmanager.h learningmanager.cpp
+            learningmanager.h learningmanager.cpp languagenotetext.h
 )
 target_link_libraries(swipekeyboard PRIVATE Qt6::Quick Qt6::VirtualKeyboard KF6::WindowSystem swipekb_session swipekb_swapflow swipekb_recorder swipekb_engine swipekb_language)
 # WHY PUBLIC include of the engine headers: swipekeyboard links the engine PRIVATE, so tests that include the plugin's

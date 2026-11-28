@@ -250,6 +250,129 @@ class FlatpakContractTests(unittest.TestCase):
                 launcher.follow_dark_mode(config, True)
                 self.assertEqual(Path(config, 'kdeglobals').read_text(), '[General]\nmine=1\n', 'a file we did not write stays')
 
+    def test_english_is_added_second_only_when_the_computer_language_cannot_swipe(self):
+        # WHY (issue #27): on a computer set to e.g. Dutch the keyboard typed but never swiped. English must be added second,
+        # never over a language choice, and never for a language that can swipe.
+        launcher = self._launcher()
+
+        stock = tempfile.TemporaryDirectory()
+        self.addCleanup(stock.cleanup)
+        for name in ('en_US', 'it_IT', 'nl_NL', 'pl_PL', 'ja_JP', 'pt_BR', 'pt_PT', 'fallback', 'xx'):
+            Path(stock.name, name).mkdir()
+
+        def run(env, before=None):
+            with tempfile.TemporaryDirectory() as config:
+                rc = Path(config, 'plasmakeyboardrc')
+                if before is not None:
+                    rc.write_text(before)
+                wrote = launcher.add_english_second(config, env, stock.name)
+                return wrote, (rc.read_text() if rc.exists() else None), sorted(p.name for p in Path(config).iterdir())
+
+        self.assertEqual(run({'LANG': 'nl_NL.UTF-8'}), (True, '[General]\nenabledLocales=nl_NL,en_US\n', ['plasmakeyboardrc']))
+        self.assertEqual(run({'LC_ALL': 'ja_JP.UTF-8', 'LANG': 'nl_NL.UTF-8'})[1], '[General]\nenabledLocales=ja_JP,en_US\n')
+        for swipes in ({'LANG': 'en_GB.UTF-8'}, {'LANG': 'es_MX'}, {'LANG': 'fr_CA.UTF-8'}, {'LANG': 'de_AT@euro'},
+                       {'LANG': 'C.UTF-8'}, {'LANG': 'POSIX'}, {}, {'LANG': 'garbage!'}):
+            self.assertEqual(run(swipes), (False, None, []), swipes)   # C/POSIX/unset count as en_US
+        # Qt's LANGUAGE rule: the display language beats the region when it contradicts it
+        text = lambda env: run(env)[1]
+        self.assertEqual(text({'LANG': 'en_US.UTF-8', 'LANGUAGE': 'it'}), '[General]\nenabledLocales=it_IT,en_US\n')
+        self.assertEqual(text({'LANG': 'it_IT.UTF-8', 'LANGUAGE': 'it'}), '[General]\nenabledLocales=it_IT,en_US\n')
+        self.assertEqual(text({'LANG': 'en_US.UTF-8', 'LANGUAGE': 'pl:en'}), '[General]\nenabledLocales=pl_PL,en_US\n')
+        self.assertIsNone(text({'LANG': 'en_US.UTF-8', 'LANGUAGE': 'en_GB'}))
+        self.assertIsNone(text({'LANG': 'C', 'LANGUAGE': 'it'}), 'C stops before LANGUAGE is looked at')
+        self.assertIsNone(text({'LANG': 'en_US.UTF-8', 'LANGUAGE': 'en:it'}), 'only the first LANGUAGE entry counts')
+        # folder choice: exact name, else language in capitals, else first sorted; none at all -> English alone
+        self.assertEqual(text({'LANG': 'nl_BE.UTF-8'}), '[General]\nenabledLocales=nl_NL,en_US\n')
+        self.assertEqual(text({'LANG': 'pt_AO'}), '[General]\nenabledLocales=pt_PT,en_US\n')  # language in capitals beats first sorted (pt_BR)
+        self.assertEqual(text({'LANG': 'pt_PT'}), '[General]\nenabledLocales=pt_PT,en_US\n')
+        self.assertEqual(text({'LANG': 'sw_KE'}), '[General]\nenabledLocales=en_US\n')
+        self.assertEqual(text({'LANG': 'en_US', 'LANGUAGE': 'sw'}), '[General]\nenabledLocales=en_US\n')
+        nl = {'LANG': 'nl_NL.UTF-8'}
+        mine = '[General]\nenabledLocales=nl_NL\n'
+        self.assertEqual(run(nl, mine), (False, mine, ['plasmakeyboardrc']), 'a person\'s choice is never overridden')
+        # an empty value, and other settings, are filled in place without losing anything
+        self.assertEqual(run(nl, '[Other]\nx=1\n\n[General]\nenabledLocales=\nkeep=2\n')[1],
+                         '[Other]\nx=1\n\n[General]\nenabledLocales=nl_NL,en_US\nkeep=2\n')
+        self.assertEqual(run(nl, '[General]\nkeep=2\n')[1], '[General]\nenabledLocales=nl_NL,en_US\nkeep=2\n')
+        self.assertEqual(run(nl, '[Other]\nx=1\n')[1], '[Other]\nx=1\n\n[General]\nenabledLocales=nl_NL,en_US\n')
+        # a same-named key in another group is not the language choice
+        self.assertEqual(run(nl, '[Other]\nenabledLocales=zz\n')[1],
+                         '[Other]\nenabledLocales=zz\n\n[General]\nenabledLocales=nl_NL,en_US\n')
+        # second launch changes nothing further
+        with tempfile.TemporaryDirectory() as config:
+            self.assertTrue(launcher.add_english_second(config, nl))
+            self.assertFalse(launcher.add_english_second(config, nl))
+
+    def test_launch_adds_english_inside_the_private_config_folder_and_never_blocks_start(self):
+        text = (BUNDLE / 'launch.py').read_text()
+        self.assertIn('add_english_second(config_home, os.environ)', text)
+        # WHY any error, not just OSError: a surprise in an odd settings file must never leave the person with no keyboard
+        self.assertRegex(text, r'add_english_second\(config_home, os\.environ\)\n\s+except Exception:')
+
+    # One table of (environment -> language Qt gives), checked against BOTH copies of the rule (launch.py here and
+    # integration/setup.py). Keep it identical to LOCALE_TABLE in tests/integration/test_language_hint.py.
+    LOCALE_TABLE = (
+        ({}, 'en_US'), ({'LANG': ''}, 'en_US'), ({'LANG': 'C'}, 'en_US'), ({'LANG': 'POSIX'}, 'en_US'),
+        ({'LANG': 'C', 'LANGUAGE': 'it'}, 'en_US'),            # exactly C stops before LANGUAGE
+        ({'LANG': 'C.UTF-8'}, 'en_US'),                        # C.UTF-8 alone is the C locale
+        ({'LANG': 'C.UTF-8', 'LANGUAGE': 'it'}, 'it'),         # but it is not EXACTLY C, so LANGUAGE counts
+        ({'LC_ALL': 'pl_PL.UTF-8', 'LC_MESSAGES': 'de_DE', 'LANG': 'en_US'}, 'pl_PL'),
+        ({'LC_MESSAGES': 'de_DE', 'LANG': 'en_US', 'LC_NUMERIC': 'it_IT'}, 'de_DE'),
+        ({'LC_NUMERIC': 'it_IT'}, 'en_US'),
+        ({'LANG': 'en_US.UTF-8', 'LANGUAGE': 'it'}, 'it'),
+        ({'LANG': 'en_US', 'LANGUAGE': 'pl:en'}, 'pl'),
+        ({'LANG': 'en_US', 'LANGUAGE': 'en_GB'}, 'en_GB'),
+        ({'LANG': 'en_US', 'LANGUAGE': 'en'}, 'en_US'),
+        ({'LANG': 'en_us', 'LANGUAGE': 'en_US'}, 'en_us'),     # same region, spelled in another case: no override
+        ({'LANG': 'en_US', 'LANGUAGE': 'en:it'}, 'en_US'),
+        ({'LANG': 'no_NO.UTF-8'}, 'nb_NO'), ({'LANG': 'iw_IL'}, 'he_IL'), ({'LANG': 'in_ID'}, 'id_ID'),
+        ({'LANG': 'en_US', 'LANGUAGE': 'no'}, 'nb'),
+        ({'LANG': 'zh-CN'}, 'zh_CN'), ({'LANG': 'pt-BR.UTF-8'}, 'pt_BR'),
+        ({'LANG': 'it_IT.UTF-8@euro'}, 'it_IT'),
+    )
+
+    def test_both_copies_of_the_language_rule_agree_with_qt(self):
+        launcher = self._launcher()
+        spec = importlib.util.spec_from_file_location('setup_for_locale_table', ROOT / 'integration/setup.py')
+        setup = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(setup)
+        for env, expected in self.LOCALE_TABLE:
+            with self.subTest(env=env):
+                self.assertEqual(launcher.system_locale(env), expected)
+                self.assertEqual(setup.system_locale_name(env), expected)
+
+    def test_folders_without_a_territory_and_locked_or_newer_settings_never_stop_or_change_anything(self):
+        launcher = self._launcher()
+        stock = tempfile.TemporaryDirectory()
+        self.addCleanup(stock.cleanup)
+        for name in ('en_US', 'xx', 'it', 'zh_TW', 'zh_CN'):   # 'xx' and 'it' have no underscore: must not crash the choice
+            Path(stock.name, name).mkdir()
+        self.assertIsNone(launcher.layout_for('it', stock.name))          # bare folders are not layouts
+        self.assertEqual(launcher.layout_for('zh_HK', stock.name), 'zh_TW')   # Hong Kong prefers the Taiwan layout
+        self.assertEqual(launcher.layout_for('zh_CN', stock.name), 'zh_CN')
+        nl = {'LANG': 'ja_JP.UTF-8'}
+        for before in ('[General][$i]\nenabledLocales=\n', '[General]\nenabledLocales[$i]=\n',
+                       '[Other][$i]\nx=1\n', '[General]\nenabledKeyboardLayoutIds=org.kde.plasma.keyboard.it_IT/qwerty\n',
+                       '[General]\nenabledLocales[$e]=it_IT\n'):
+            with self.subTest(before=before), tempfile.TemporaryDirectory() as config:
+                Path(config, 'plasmakeyboardrc').write_text(before)
+                self.assertFalse(launcher.add_english_second(config, nl, stock.name))
+                self.assertEqual(Path(config, 'plasmakeyboardrc').read_text(), before)
+        # an EMPTY id list does not block us
+        with tempfile.TemporaryDirectory() as config:
+            Path(config, 'plasmakeyboardrc').write_text('[General]\nenabledKeyboardLayoutIds=\n')
+            self.assertTrue(launcher.add_english_second(config, nl, stock.name))
+
+    def test_pinned_plasma_keyboard_is_the_one_the_language_rule_was_written_for(self):
+        # WHY: 6.7.5 reads only `enabledLocales`; newer Plasma Keyboard (6.9) prefers `enabledKeyboardLayoutIds`, which would
+        # make launch.py's line useless. Moving the manifest to a new Plasma Keyboard must come with a re-check of
+        # add_english_second in launch.py, then this constant updated to the new commit.
+        manifest = json.loads((BUNDLE / 'org.itsdestin.SwipeKeyboard.json').read_text())
+        module = next(m for m in manifest['modules'] if m['name'] == 'plasma-keyboard')
+        commit = re.search(r'archive/([0-9a-f]{40})/', module['sources'][0]['url']).group(1)
+        self.assertEqual(commit, 'e54f5a9d95de54c0147911de009dc12b2d711757',
+                         'plasma-keyboard moved: re-check add_english_second in launch.py (enabledKeyboardLayoutIds), then update this')
+
     def test_the_dark_question_reads_both_portal_answers_and_fails_quietly(self):
         import subprocess
         launcher = self._launcher()
@@ -290,7 +413,7 @@ class FlatpakContractTests(unittest.TestCase):
         self.assertIn('X-KDE-Wayland-VirtualKeyboard=true', desktop)
         self.assertIn('NoDisplay=true', desktop)
         self.assertIn('Exec=swipe-keyboard-flatpak', desktop)
-        self.assertIn('\nName=OpenSwipe\n', desktop)
+        self.assertIn('\nName=OpenSwipe (Flatpak)\n', desktop)  # WHY: told apart from the regular package's entry in System Settings (issue #27)
         self.assertIn('Comment=English, Spanish, French and German swipe typing, completions and next-word suggestions;', desktop)
         self.assertNotIn('English-only', desktop)
         self.assertNotIn('Desktop build candidate', desktop)

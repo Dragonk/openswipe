@@ -11,6 +11,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLocale>
 #include <QRegularExpression>
 #include <QResource>
 #include <map>
@@ -35,6 +36,47 @@ QString canonicalLocale(const QString &locale)
     // WHY these profiles declare Latin only; BCP47 suppress-script removes redundant Latn without losing region.
     if (parts.size()>1 && parts[1]=="Latn" && QStringList{"en","es","fr","de"}.contains(parts[0])) parts.removeAt(1);
     return parts.join('-');
+}
+bool isLatinScriptLanguage(const QString &locale)
+{
+    // WHY QLocale's own script table: it is the platform's knowledge of which alphabet a language is written in (Russian
+    // Cyrillic, Greek Greek, Hindi Devanagari), so this list never has to be kept by hand. An unknown language comes back as the
+    // "C" locale, which reports Latin; that must not count, so it is refused here.
+    const QString language = canonicalLocale(locale).section('-', 0, 0);
+    if (language.isEmpty()) return false;
+    const QLocale l(language);
+    return l.language() != QLocale::C && l.script() == QLocale::LatinScript;
+}
+bool runningInOpenSwipeFlatpak()
+{
+    // WHY the exact app id and the variable only (CI 2026-11-27): /.flatpak-info and a bare FLATPAK_ID are also true inside
+    // flatpak-builder's build sandbox and inside any other Flatpak app, where the "OpenSwipe's language settings" wording
+    // would be wrong. The launcher itself refuses to run under any other id.
+    return qEnvironmentVariable("FLATPAK_ID")==QLatin1String("org.itsdestin.SwipeKeyboard");
+}
+QString unsupportedLanguageNote(const QStringList &enabledLocales, const std::function<bool(const QString &)> &canSwipe, bool flatpak)
+{
+    // WHY the same four languages as resolveProfile(): this sentence must name what actually swipes.
+    static const QStringList supported{"en","es","fr","de"};
+    bool switchable=false;
+    for (const auto &l:enabledLocales) {
+        if (!supported.contains(canonicalLocale(l).section('-',0,0))) continue;
+        // WHY ask the caller whether its pack is really installed (review 2026-11-27): a language that is enabled but whose
+        // pack is missing or damaged cannot swipe, so "Tap the globe to switch" would send the person to another dead end.
+        // Runs only when a note is about to be shown (rare), never per touch.
+        if (!canSwipe || canSwipe(l)) { switchable=true; break; }
+    }
+    const QString base=QStringLiteral("Swipe works in English, Spanish, French and German. ");
+    if (switchable) return base+QStringLiteral("Tap \U0001F310 to switch.");
+    // WHY a different sentence in the Flatpak: its keyboard has its own language list; the desktop's System Settings
+    // page does not reach it. `flatpak` is decided once by the caller (runningInOpenSwipeFlatpak()), so tests are exact.
+    // WHY not "the keyboard's language settings": on a tablet that phrase leads nowhere findable. The Flatpak adds English
+    // itself when the system language cannot swipe, so reaching this line means the person removed it. WHY the exact command
+    // (review 2026-11-27): "see Help on its download page" is a dead end on a tablet with no other device at hand; the
+    // command can be typed into Konsole right now. It is the same command the README and `swipe-keyboard check` print.
+    if (flatpak)
+        return base+QStringLiteral("To add one, run in Konsole: flatpak run --command=kcmshell6 org.itsdestin.SwipeKeyboard kcm_plasmakeyboard");
+    return base+QStringLiteral("Add one in System Settings \u2192 Keyboard \u2192 On-Screen Keyboard.");
 }
 static QString localPath(const QString &root, const QString &relative)
 {
@@ -236,7 +278,12 @@ ProfileSnapshot resolveProfile(const QString &locale, const QString &layoutId, c
         p.regionalPolicyVersion=RegionalPolicyVersion;
         return english(p,root);
     }
-    if (!QStringList{"es","fr","de"}.contains(p.effectiveLanguage)) return unavailable(p,"Unsupported language");
+    // WHY the script check comes first (issue #27 review): the swipe note says "add a supported language", which is only
+    // sensible for a Latin-alphabet language the keyboard could be switched away from. Russian, Greek, Hindi... are another
+    // problem (another alphabet), so even a layout id that looks like "qwerty" must never earn that note.
+    if (!QStringList{"es","fr","de"}.contains(p.effectiveLanguage) && !isLatinScriptLanguage(p.effectiveLanguage))
+        return unavailable(p,"Unsupported script; these profiles declare Latin only");
+    if (!QStringList{"es","fr","de"}.contains(p.effectiveLanguage)) return unavailable(p,UnsupportedLanguageReason);
     // WHY no opt-in: the existing Qt language selection is the owner's approved selection contract.
     const auto m=readObject(QDir(root).filePath(p.effectiveLanguage+".json"));
     if (m.isEmpty()) return unavailable(p,"Language pack manifest missing or invalid");

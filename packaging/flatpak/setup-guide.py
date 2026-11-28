@@ -32,9 +32,9 @@ def main():
         return 0
     print('\nNext steps:\n'
           '1. Open System Settings → Virtual Keyboard and note your previous selection (including None).\n'
-          '2. Select OpenSwipe and apply. This changes the Desktop Mode input method.\n'
+          '2. Select OpenSwipe (Flatpak) and apply. This changes the Desktop Mode input method.\n'
           '3. Enable languages with:\n'
-          '   flatpak run --user --command=kcmshell6 org.itsdestin.SwipeKeyboard kcm_plasmakeyboard\n'
+          '   flatpak run --command=kcmshell6 org.itsdestin.SwipeKeyboard kcm_plasmakeyboard\n'
           '   Maximize the settings window if the language list is clipped.\n'
           '4. Touch an ordinary text field to try the keyboard.\n'
           '5. Restore your previous selection in KDE Settings before uninstalling.\n\n'

@@ -4,6 +4,7 @@
 #include "swipehook.h"
 
 #include "editorport.h"
+#include "languageprofile.h"
 #include "swipecontroller.h"
 
 #include <QLoggingCategory>
@@ -283,12 +284,19 @@ void KeyboardAttachment::decorate()
             }
         }
     }
-    if (item == m_item && column == m_column && m_strip && m_layer && ours) {
+    // WHY a note-only layer on other layouts (issue #27): in a language we did not generate (Italian, Polish...) swiping
+    // used to fail silently. The layer there has no suggestion row and touches no typing; it only explains, after a clear
+    // swipe, and only where the controller says the language is "unsupported" (not Russian, Greek..., which stay stock).
+    // WHY explicit about the alphabet: only a Latin-script language gets the layer. Russian, Greek... stay exactly KDE's
+    // (before this, that held only because the engine's layout name check happened to fail for their ids).
+    const bool noteOnly = !ours && item && m_controller
+        && swipekb::isLatinScriptLanguage(SwipeController::localeOfLayoutId(m_keyboard->property("layoutId").toString()));
+    if (item == m_item && column == m_column && m_layer && ((ours && m_strip) || (noteOnly && !m_strip))) {
         return;
     }
     undecorate();
-    if (!ours) {
-        return; // WHY: a language we did not generate (Russian, Greek...) stays exactly KDE's
+    if (!ours && !noteOnly) {
+        return;
     }
     QQmlEngine *engine = qmlEngine(m_keyboard);
     if (!engine || !column || column->metaObject()->indexOfProperty("panelHeightFactor") < 0) {
@@ -296,17 +304,20 @@ void KeyboardAttachment::decorate()
         return;
     }
     QQmlComponent stripComponent(engine);
-    stripComponent.loadFromModule("SwipeKeyboard69", "SuggestionStrip");
+    if (!noteOnly) {
+        stripComponent.loadFromModule("SwipeKeyboard69", "SuggestionStrip");
+    }
     QQmlComponent layerComponent(engine);
     layerComponent.loadFromModule("SwipeKeyboard69", "SwipeLayer");
     const QVariantMap common{{QStringLiteral("controller"), QVariant::fromValue(m_controller.data())}};
-    auto *strip = qobject_cast<QQuickItem *>(stripComponent.createWithInitialProperties(common));
+    auto *strip = noteOnly ? nullptr : qobject_cast<QQuickItem *>(stripComponent.createWithInitialProperties(common));
     QVariantMap layerProps = common;
+    layerProps.insert(QStringLiteral("noteOnly"), noteOnly);
     layerProps.insert(QStringLiteral("layoutItem"), QVariant::fromValue(item));
     layerProps.insert(QStringLiteral("keyboard"), QVariant::fromValue(m_keyboard.data()));
     layerProps.insert(QStringLiteral("popup"), QVariant::fromValue(findUp(m_keyboard, "alternativeKeysPopupItem")));
     auto *layer = qobject_cast<QQuickItem *>(layerComponent.createWithInitialProperties(layerProps));
-    if (!strip || !layer) {
+    if ((!noteOnly && !strip) || !layer) {
         qCWarning(lcHook69) << "OpenSwipe: could not create its row/layer:" << stripComponent.errorString() << layerComponent.errorString();
         delete strip;
         delete layer;
@@ -316,10 +327,12 @@ void KeyboardAttachment::decorate()
     // Loaders whose height factor cannot be raised, so a taller letters page would make the keyboard jump at every
     // "?123". The row takes its share from the key rows on every page instead.
     const auto children = column->childItems();
-    strip->setParent(column);
-    strip->setParentItem(column);
-    if (!children.isEmpty()) {
-        strip->stackBefore(children.first());
+    if (strip) {
+        strip->setParent(column);
+        strip->setParentItem(column);
+        if (!children.isEmpty()) {
+            strip->stackBefore(children.first());
+        }
     }
     // The layer covers the keys (it is the Loader's child, so KDE's layout never treats it as a row).
     layer->setParent(m_loader);

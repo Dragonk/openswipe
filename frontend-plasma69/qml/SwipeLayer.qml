@@ -173,8 +173,13 @@ Item {
 
     // ---- taps: tell the controller about each press (before KDE types it) and each finished key (after) ----------
 
+    // Note-only mode (issue #27): the layer sits on a layout of a language that cannot swipe (Italian, Polish...), where
+    // KDE keeps full control of typing. Only the "can't swipe here" watcher runs: no key hooks, no Space slide, no swipe.
+    property bool noteOnly: false
     property var hooked: []
     function hookKeys() {
+        if (noteOnly)
+            return; // WHY: the controller must never see keys of a language it does not handle
         var keys = textKeys();
         for (var i = 0; i < keys.length; ++i) {
             var key = keys[i];
@@ -202,6 +207,9 @@ Item {
     // ---- swipe --------------------------------------------------------------------------------------------------
 
     function stop() {
+        // WHY guarded: stop() runs on every press; the watcher's state is only touched when there is a watch.
+        if (hintKey)
+            clearHint();
         spaceKey = null;
         spaceSliding = false;
         swiping = false;
@@ -221,6 +229,211 @@ Item {
         function onGestureInvalidated() { if (root.swiping) root.stop() }
     }
 
+    // ---- Issue #27: say why swiping does nothing when the language cannot swipe ------------------------------------
+    // WHY: in a language OpenSwipe has no swipe support for (Italian, Polish...) a swipe used to fail silently: KDE typed
+    // only the letter under the lifted finger and the person thought the keyboard was broken. A note appears ONLY after a
+    // clear swipe, never for people who tap. Same rule and wording as the Qt Virtual Keyboard front end.
+    // "Clear swipe" = 3 different letter keys AND travel of more than one key width from where the finger landed (a finger
+    // resting where keys meet can jitter across 3 keys without moving, and that tap must still type its letter).
+    property int hintSwipeKeys: 3
+    property real hintTravelKeys: 1.0
+    property int languageNoteMs: 6000
+    property Item hintKey: null // the letter key the watched finger started on, null when no watch
+    property var hintLetters: ({})
+    property int hintCount: 0
+    property bool hintSwiping: false // clear swipe: KDE's stray letter was dropped
+    property real hintX: 0
+    property real hintY: 0
+    property string languageNoteText: ""
+    // WHY created on first use: this layer is rebuilt on every letters/symbols switch and most people never see the note.
+    property var noteItem: null
+
+    function clearHint() {
+        hintKey = null;
+        hintLetters = ({});
+        hintCount = 0;
+        hintSwiping = false;
+    }
+
+    function beginHint(key, x, y) {
+        hintKey = key;
+        hintLetters = ({});
+        hintLetters[key.text.toLowerCase()] = true;
+        hintCount = 1;
+        hintSwiping = false;
+        hintX = x;
+        hintY = y;
+    }
+
+    function updateHint(x, y) {
+        if (!hintKey || hintSwiping || popupOpen())
+            return;
+        var key = keyAt(x, y);
+        if (isLetterKey(key)) {
+            var letter = key.text.toLowerCase();
+            if (!hintLetters[letter]) {
+                hintLetters[letter] = true;
+                hintCount++;
+            }
+        }
+        if (hintCount < hintSwipeKeys)
+            return;
+        var dx = x - hintX, dy = y - hintY;
+        if (Math.sqrt(dx * dx + dy * dy) <= hintKey.width * hintTravelKeys)
+            return;
+        // WHY the note's place is checked BEFORE dropping the letter: a swallowed letter with no visible explanation is
+        // worse than the silent failure this replaces. With nowhere to show it, the letter simply types.
+        if (!noteSpot()) {
+            clearHint();
+            return;
+        }
+        hintSwiping = true;
+        // WHY the call a real swipe uses: the first key forgets the press, so lifting types no stray letter. Done
+        // only once the gesture is unmistakably a swipe; a drifting tap still types its letter.
+        SwipeHook.cancelKeyPress(hintKey);
+    }
+
+    function finishHint() {
+        var swiped = hintSwiping;
+        clearHint();
+        if (!swiped || !controller.languageNote)
+            return;
+        // WHY KDE's enabled layouts: the globe key cycles through them, so a supported one means "tap the globe".
+        // (Layout ids exist only in Plasma Keyboard master, which is what this front end runs on.)
+        var ids = [];
+        try {
+            ids = keyboard.keyboardController.activeLayoutIds || [];
+        } catch (e) {
+            ids = [];
+        }
+        var text = controller.languageNote(ids);
+        if (text !== "")
+            showNote(text);
+    }
+
+    function findStrip() {
+        function walk(item, depth) {
+            if (!item || depth > 4)
+                return null;
+            if (item.objectName === "swipeSuggestionStrip")
+                return item;
+            for (var i = 0; i < item.children.length; ++i) {
+                var f = walk(item.children[i], depth + 1);
+                if (f)
+                    return f;
+            }
+            return null;
+        }
+        return walk(layoutItem, 0);
+    }
+
+    // Where the note goes, or null when there is no place at all: over our suggestion row when it really has height,
+    // else the top strip of this layer (covers a row of keys for a moment; fine, the note ignores touches and the next
+    // touch dismisses it).
+    function noteSpot() {
+        var strip = findStrip();
+        if (strip && strip.height > 0 && strip.width > 0) {
+            var p = strip.mapToItem(root, 0, 0);
+            return { x: p.x, y: p.y, w: strip.width, h: strip.height, overBar: true };
+        }
+        if (root.width > 0 && root.height > 0)
+            return { x: 0, y: 0, w: root.width, h: Math.min(root.height, 48), overBar: false };
+        return null;
+    }
+
+    function showNote(text) {
+        var spot = noteSpot();
+        if (!spot)
+            return;
+        if (!noteItem) {
+            noteItem = noteComponent.createObject(root);
+            if (!noteItem)
+                return;
+        }
+        languageNoteText = text;
+        // WHY the note only takes touches while it covers our suggestion row: that row's cells are tappable, and a tap
+        // through a note that ignored touches would insert a word nobody can see. Over the keys touches still pass through.
+        noteItem.overBar = spot.overBar === true;
+        noteItem.x = spot.x;
+        noteItem.y = spot.y;
+        noteItem.width = spot.w;
+        // WHY it may grow taller than the row: two lines squeezed into a thin row shrank to ~9 px. Never below 11 px.
+        noteItem.height = Math.min(root.height - spot.y, Math.max(spot.h, noteItem.wantedHeight));
+        noteItem.visible = true;
+        noteTimer.restart();
+    }
+
+    function hideNote() {
+        // WHY cheap exits: called on every press and every readiness change.
+        if (!noteItem)
+            return;
+        noteTimer.stop();
+        if (noteItem.visible)
+            noteItem.visible = false;
+        noteItem.overBar = false;
+        if (languageNoteText !== "")
+            languageNoteText = "";
+    }
+
+    Timer {
+        id: noteTimer
+        interval: root.languageNoteMs
+        onTriggered: root.hideNote()
+    }
+    // A language switch (globe key) or any new state ends the note.
+    Connections {
+        target: root.controller
+        function onReadyChanged() { root.hideNote() }
+        // WHY: new suggestions mean the note no longer matches what it covers; never leave it hiding them.
+        function onCandidatesChanged() { if (root.noteItem && root.noteItem.overBar) root.hideNote() }
+    }
+
+    SystemPalette { id: notePalette; colorGroup: SystemPalette.Active }
+    // The note itself. WHY a plain item with input disabled: it is not a suggestion, so a tap can never type its words;
+    // touches fall through to whatever is under it.
+    Component {
+        id: noteComponent
+        Rectangle {
+            objectName: "swipeLanguageNote"
+            visible: false
+            // WHY: true only while covering the suggestion row; then it swallows a tap and hides (never types a suggestion).
+            property bool overBar: false
+            enabled: overBar
+            z: 3
+            MouseArea {
+                objectName: "swipeLanguageNoteCatcher"
+                anchors.fill: parent
+                onPressed: (mouse) => { mouse.accepted = true; root.hideNote() }
+            }
+            readonly property real wantedHeight: measure.implicitHeight + 16
+            color: notePalette.window
+            Text {
+                id: measure
+                visible: false
+                width: parent.width - 16
+                text: root.languageNoteText
+                // WHY wrap anywhere if needed: the Flatpak sentence ends in a long command that must never be cut off on a narrow keyboard.
+                wrapMode: Text.Wrap
+                font.pixelSize: 14
+            }
+            Text {
+                objectName: "swipeLanguageNoteText"
+                anchors.fill: parent
+                anchors.margins: 8
+                text: root.languageNoteText
+                color: notePalette.windowText
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+                // WHY wrap anywhere if needed: the Flatpak sentence ends in a long command that must never be cut off on a narrow keyboard.
+                wrapMode: Text.Wrap
+                fontSizeMode: Text.Fit
+                minimumPixelSize: 11
+                font.pixelSize: 14
+                elide: Text.ElideRight
+            }
+        }
+    }
+
     PointHandler {
         id: finger
         // WHY passive: taps, long-press accents and key repeat stay KDE's; we only watch.
@@ -231,12 +444,27 @@ Item {
                 var p = point.position;
                 var key = root.keyAt(p.x, p.y);
                 root.stop();
+                // WHY any new press clears the note: it is only for the moment right after a swipe.
+                root.hideNote();
+                if (root.noteOnly) {
+                    // WHY a letters-page letter only, and the controller's own yes/no (false in password fields and for every
+                    // reason except "this language has no swipe support"): everything else stays exactly KDE's.
+                    if (root.lettersPage && root.isLetterKey(key) && root.controller.languageNoteApplicable())
+                        root.beginHint(key, p.x, p.y);
+                    return;
+                }
                 if (key && key.key === Qt.Key_Space && !SwipeHook.kdeSlidesCursor(key)) {
                     root.beginSpaceSlide(key, p.x);
                     return;
                 }
                 // WHY these gates: no swipe on symbol pages, in password fields (the trail would draw the password),
                 // when a letter of the language has no key, or from a non-letter key.
+                // Swiping is off for an unsupported language: stock tapping stays untouched; watch quietly in case this
+                // becomes a clear swipe (languageNoteApplicable is false in password fields and for every other reason).
+                if (root.lettersPage && root.isLetterKey(key) && !root.controller.ready && root.controller.languageNoteApplicable()) {
+                    root.beginHint(key, p.x, p.y);
+                    return;
+                }
                 if (!root.lettersPage || !root.controller.fieldAllowsSwipe || !root.isLetterKey(key))
                     return;
                 var keys = root.letterKeys();
@@ -248,6 +476,8 @@ Item {
                 root.points = [{ x: p.x, y: p.y, t: 0 }];
                 root.trailPoints = [{ x: p.x, y: p.y }];
             } else {
+                if (root.hintKey)
+                    root.finishHint();
                 if (root.swiping && root.generation >= 0) {
                     var q = point.position;
                     root.points.push({ x: q.x, y: q.y, t: Date.now() - root.startTime });
@@ -259,6 +489,10 @@ Item {
         onPointChanged: {
             if (active && root.spaceKey) {
                 root.updateSpaceSlide(point.position.x);
+                return;
+            }
+            if (active && root.hintKey) {
+                root.updateHint(point.position.x, point.position.y);
                 return;
             }
             if (!active || !root.startKey)

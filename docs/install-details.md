@@ -4,7 +4,7 @@ For download links and short installation steps, see the [main page](../README.m
 
 ## Verify a download
 
-Download [SHA256SUMS](https://github.com/itsdestin/openswipe/releases/download/v0.6.1-1/SHA256SUMS) into the same folder as the package. Open a terminal there and run:
+Download [SHA256SUMS](https://github.com/itsdestin/openswipe/releases/download/v0.6.2-1/SHA256SUMS) into the same folder as the package. Open a terminal there and run:
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS
@@ -18,14 +18,14 @@ Your downloaded package should report **OK**. Do not install a mismatching file.
 
 Use **Desktop Mode** and the per-user `.flatpak` download. It bundles its own keyboard backend and uses the KDE Flatpak runtime instead of replacing SteamOS Qt/Plasma libraries. Flatpak may download that runtime on first installation; normal recognition does not require network access.
 
-Before activation, run `flatpak run --user --command=swipe-keyboard-setup org.itsdestin.SwipeKeyboard` in Konsole. The read-only guide explains **“You may notice…”** appearance/settings/suggestion differences and asks **[y/N]** before showing setup steps. It never changes host settings: the bundle is a separate Plasma Keyboard, not a system-library replacement or removal of Maliit. Installing it alone does not select it.
+Before activation, run `flatpak run --command=swipe-keyboard-setup org.itsdestin.SwipeKeyboard` in Konsole. The read-only guide explains **“You may notice…”** appearance/settings/suggestion differences and asks **[y/N]** before showing setup steps. It never changes host settings: the bundle is a separate Plasma Keyboard, not a system-library replacement or removal of Maliit. Installing it alone does not select it.
 
-The keyboard entry appears in **System Settings → Virtual Keyboard**, not as an ordinary application-menu launch. Record the previous selection before choosing OpenSwipe. If the entry is missing after installation, log out and back into Desktop Mode, then reopen Settings.
+The keyboard entry appears in **System Settings → Virtual Keyboard**, not as an ordinary application-menu launch. Record the previous selection before choosing OpenSwipe (Flatpak). If the entry is missing after installation, log out and back into Desktop Mode, then reopen Settings.
 
 Open the **bundled language settings** with this ordinary-user command; no path overrides or extra permissions are needed:
 
 ```sh
-flatpak run --user --command=kcmshell6 org.itsdestin.SwipeKeyboard kcm_plasmakeyboard
+flatpak run --command=kcmshell6 org.itsdestin.SwipeKeyboard kcm_plasmakeyboard
 ```
 
 Enable your languages, maximizing the window if the list is clipped. The keyboard's globe key switches between enabled languages.
@@ -38,7 +38,7 @@ The bundle requests ordinary Wayland and inherited Wayland-socket access. It doe
 
 - **Keyboard update:** automatic when installed with the SteamOS download's `install.sh` (0.4.1 and later). The installer points both apps' Flatpak origin at the signed update site (`https://itsdestin.github.io/openswipe/repo/`, key fingerprint `C74A5A4AAB3F631261CA01BDD6D3E32C2D21E9E2`) and adds a user timer, `~/.config/systemd/user/swipekb-update.timer`, that once a day runs `flatpak update --user --noninteractive` for our apps only; Flatpak refuses any commit not signed with that key. `bash install.sh --no-auto-update` removes the timer (the origin stays, so Discover can still offer the update). A bare `.flatpak` installed by hand has no update address and is updated by installing a newer file.
 - **SteamOS update:** use the ordinary supported SteamOS update mechanism. Do not unlock the root filesystem, install this project's native Arch package on SteamOS, or replace system libraries. The [release notes](releases/v0.4.1-1.md) distinguish tested reboot behavior from OS-update survival; do not assume the latter from the former.
-- **Removal:** restore the previous entry—or None, if that was the original setting—in **System Settings → Virtual Keyboard**, then run `flatpak uninstall --user org.itsdestin.SwipeKeyboard` without sudo. There is **no automatic selection restoration** for this bundle.
+- **Removal:** restore the previous entry—or None, if that was the original setting—in **System Settings → Virtual Keyboard**, then run `flatpak uninstall --user org.itsdestin.SwipeKeyboard` without sudo (if you installed it for the whole computer, run `flatpak uninstall org.itsdestin.SwipeKeyboard` instead). There is **no automatic selection restoration** for this bundle.
 - **Already uninstalled:** select the previous/stock input method manually in Settings. Reinstall the bundle if you want OpenSwipe again. Do not delete all KDE keyboard settings to recover one selection.
 
 Private app data is under `~/.var/app/org.itsdestin.SwipeKeyboard/`; the keyboard uses its app-scoped data directory. Uninstalling without `--delete-data` retains that data. You do not need to remove shared Flatpak runtimes.
@@ -155,6 +155,6 @@ Never send passwords, personal typing, learned words (the `learning` folder), re
 
 ## Source and licenses
 
-Use the complete corresponding-source archive attached to the [v0.6.1-1 release](https://github.com/itsdestin/openswipe/releases/tag/v0.6.1-1) for rebuilding. The repository has no submodules, so GitHub's automatic “Source code” downloads are complete as well. The Fedora `.src.rpm`, when supplied, is for rebuilding, not installation. See [CONTRIBUTING.md](../CONTRIBUTING.md).
+Use the complete corresponding-source archive attached to the [v0.6.2-1 release](https://github.com/itsdestin/openswipe/releases/tag/v0.6.2-1) for rebuilding. The repository has no submodules, so GitHub's automatic “Source code” downloads are complete as well. The Fedora `.src.rpm`, when supplied, is for rebuilding, not installation. See [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 Our own trained models (neural next-word `*.nwp.bin`, swipe `swipe-model.bin`; trained and released by Destin Moss via youcoded.ai, 2026) are downloaded by checksum with the other files; the next-word models carry ODC-By 1.0 AND CC BY 2.0 FR, the swipe model MIT (trained on FUTO's MIT swipe data, notice installed as `FUTO-SWIPE-DATA-LICENSE.txt`). A missing or changed file turns off just that model (swiping then works by key geometry alone). The keyboard and its engine are the project's own code: MIT, except the keyboard add-on layers that run inside GPL software (GPL-2.0-only OR GPL-3.0-only, KDE's standard; see the README's Licences section). The English dictionary keeps the AOSP word list (Apache-2.0); all dictionaries and word lists are otherwise counted from FineWeb/FineWeb-2 text (ODC-By 1.0) and Tatoeba sentences (CC BY 2.0 FR), so only attribution terms apply and no share-alike licence is involved. Preserve all supplied terms, attribution and source obligations. See [NOTICE](../packaging/NOTICE) and each pack's notices. Qt/KDE components retain their licenses. Nothing optional or evaluation-only is part of the release.

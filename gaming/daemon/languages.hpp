@@ -30,11 +30,13 @@ std::optional<ProfileChoice> mapSteamLayout(const std::string &steamLayoutId);
 // The languages the user enabled in the desktop keyboard's settings, canonical tags ("es-ES"), in the order they
 // are stored. WHY this file: Plasma Keyboard's settings page writes `enabledLocales` under [General] in
 // `plasmakeyboardrc`; the daemon runs inside the same Flatpak as that page, so the file is in the app's own config
-// folder, which the sandbox already gives it (no extra permission). Empty when the file or key is absent.
+// folder, which the sandbox already gives it (no extra permission). Empty when the file or key is absent. A non-empty
+// `enabledKeyboardLayoutIds` (newer Plasma Keyboard) is read instead of enabledLocales, as the keyboard itself does.
 QStringList readEnabledLocales(const QString &settingsFile);
 QString defaultSettingsFile();   // <config home>/plasmakeyboardrc
 
-// What the desktop keyboard does when nothing is enabled: it offers only the system language ("C" counts as en_US).
+// What the desktop keyboard does when nothing is enabled: it offers only the system language ("C" counts as en_US), plus
+// English when that language cannot swipe (mirrors the Flatpak launcher, so Gaming-Mode-only users can still swipe).
 QStringList effectiveLocales(const QStringList &enabled, const QString &systemLocale);
 QString systemLocaleName();
 

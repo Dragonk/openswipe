@@ -770,6 +770,27 @@ bool SwipeInputMethod::observeFlags(const char *phase)
 }
 #endif
 
+bool SwipeInputMethod::languageNoteApplicable() const
+{
+    // WHY only this reason: a missing or damaged language pack, a non-Latin layout or a password field are different
+    // problems, and the "add a supported language" advice would be wrong for them.
+    if (m_profiles.snapshot().unavailableReason!=QLatin1String(swipekb::UnsupportedLanguageReason)) return false;
+    // WHY a second privacy check here: the QML layer checks too, but this must stay silent in password fields even if
+    // another caller forgets.
+    const auto *ic=inputContext();
+    if (!ic || (ic->inputMethodHints() & (Qt::ImhSensitiveData | Qt::ImhHiddenText))) return false;
+    return true;
+}
+
+QString SwipeInputMethod::languageNote(const QStringList &enabledLocales) const
+{
+    if (!languageNoteApplicable()) return {};
+    // WHY shared: the Plasma 6.9 front end shows the very same sentence (languageprofile.cpp).
+    return swipekb::unsupportedLanguageNote(enabledLocales, [](const QString &l) {
+        return swipekb::localeCanSwipe(l, SwipeRecorder::modelDir());
+    }, swipekb::runningInOpenSwipeFlatpak());
+}
+
 int SwipeInputMethod::beginSwipe()
 {
 #ifdef SWIPEKB_PRIVATE_FLAGS_DIAGNOSTIC

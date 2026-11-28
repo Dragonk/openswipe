@@ -6,11 +6,13 @@
 // Skipped (exit 77) when the fixture is absent.
 
 #include "fakeeditor.h"
+#include "languageprofile.h"
 #include "languagetextrules.h"
 #include "swipecontroller.h"
 #include "testshard.h"
 
 #include <QSignalSpy>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -507,6 +509,81 @@ private Q_SLOTS:
         Q_EMIT m_editor->localeChanged();
         QVERIFY(!m_controller->ready());
         QCOMPARE(m_controller->beginSwipe(), -1);
+    }
+
+    void languageNoteOnlyForAnUnsupportedLanguageAndWordedLikeTheOtherFrontEnd()
+    {
+        // Issue #27. English swipes: no note.
+        QVERIFY(!m_controller->languageNoteApplicable());
+        QVERIFY(m_controller->languageNote({QStringLiteral("org.kde.plasma.keyboard.fr/mobile-azerty")}).isEmpty());
+        m_editor->m_locale = QStringLiteral("it_IT");
+        Q_EMIT m_editor->localeChanged();
+        QVERIFY(!m_controller->ready());
+        QVERIFY(m_controller->languageNoteApplicable());
+        // WHY a pure-function check for the globe wording and an empty fixture folder for the controller (CI 2026-11-27: the
+        // suite also runs inside flatpak-builder, where packs may exist and FLATPAK_ID is set): this test must give the same
+        // answer anywhere. A supported language whose pack is MISSING must not count as "one tap away".
+        const auto yes = [](const QString &) { return true; };
+        const QString globe = swipekb::unsupportedLanguageNote({QStringLiteral("it_IT"), QStringLiteral("de_DE")}, yes, false);
+        QVERIFY2(globe.startsWith(QStringLiteral("Swipe works in English, Spanish, French and German.")), qPrintable(globe));
+        QVERIFY(globe.contains(QStringLiteral("Tap ")) && !globe.contains(QStringLiteral("System Settings")));
+        QTemporaryDir emptyDir;
+        const QByteArray oldModel = qgetenv("SWIPEKB_MODEL_DATA"), oldPacks = qgetenv("SWIPEKB_LANGUAGE_PACKS"), oldFp = qgetenv("FLATPAK_ID");
+        const auto restore = qScopeGuard([&] {
+            oldModel.isNull() ? qunsetenv("SWIPEKB_MODEL_DATA") : qputenv("SWIPEKB_MODEL_DATA", oldModel);
+            oldPacks.isNull() ? qunsetenv("SWIPEKB_LANGUAGE_PACKS") : qputenv("SWIPEKB_LANGUAGE_PACKS", oldPacks);
+            oldFp.isNull() ? qunsetenv("FLATPAK_ID") : qputenv("FLATPAK_ID", oldFp);
+        });
+        qputenv("SWIPEKB_MODEL_DATA", emptyDir.path().toUtf8());
+        qputenv("SWIPEKB_LANGUAGE_PACKS", emptyDir.path().toUtf8());
+        qunsetenv("FLATPAK_ID");
+        // Enabled de/en/fr without any installed pack: nothing to switch to, so say where to add one.
+        const QString nopack = m_controller->languageNote({QStringLiteral("org.kde.plasma.keyboard.it_IT/mobile-qwerty"),
+                                                           QStringLiteral("org.kde.plasma.keyboard.de_DE/mobile-qwertz"),
+                                                           QStringLiteral("org.kde.plasma.keyboard.en/mobile-qwerty")});
+        QVERIFY2(nopack.contains(QStringLiteral("System Settings")), qPrintable(nopack));
+        const QString add = m_controller->languageNote({QStringLiteral("org.kde.plasma.keyboard.it_IT/mobile-qwerty")});
+        QVERIFY2(add.contains(QStringLiteral("Add one in")), qPrintable(add));
+        QVERIFY(m_controller->languageNote({}).contains(QStringLiteral("Add one in")));
+        qputenv("FLATPAK_ID", "org.itsdestin.SwipeKeyboard");
+        QVERIFY(m_controller->languageNote({}).contains(QStringLiteral("kcm_plasmakeyboard")));
+        qunsetenv("FLATPAK_ID");
+        // The words are the shared sentence, the same as the Qt Virtual Keyboard front end shows.
+        QCOMPARE(add, swipekb::unsupportedLanguageNote({QStringLiteral("it_IT")}, yes, false));
+        QCOMPARE(SwipeController::localeOfLayoutId(QStringLiteral("org.kde.plasma.keyboard.de_DE/mobile-qwertz")), QStringLiteral("de_DE"));
+        QCOMPARE(SwipeController::localeOfLayoutId(QStringLiteral("es_ES")), QStringLiteral("es_ES"));
+    }
+
+    void languageNoteIsSilentInPasswordFieldsAndForOtherReasons()
+    {
+        m_editor->m_locale = QStringLiteral("it_IT");
+        Q_EMIT m_editor->localeChanged();
+        QVERIFY(m_controller->languageNoteApplicable());
+        m_editor->setHints(Qt::ImhSensitiveData | Qt::ImhHiddenText);
+        QVERIFY(!m_controller->languageNoteApplicable());
+        QVERIFY(m_controller->languageNote({QStringLiteral("org.kde.plasma.keyboard.fr/mobile-azerty")}).isEmpty());
+        m_editor->setHints({});
+        // A layout the engine does not know (Cyrillic and others): a different problem, no note.
+        m_controller->setLayout(QStringLiteral("org.kde.plasma.keyboard.ru_RU/mobile-jcuken"));
+        QVERIFY(!m_controller->languageNoteApplicable());
+        // Review: another alphabet never earns the note, even under a layout id that looks like "qwerty".
+        for (const char *locale : {"ru_RU", "el_GR", "hi_IN"}) {
+            m_controller->setLayout(QStringLiteral("org.kde.plasma.keyboard.%1/mobile-qwerty").arg(QLatin1String(locale)));
+            m_editor->m_locale = QLatin1String(locale);
+            Q_EMIT m_editor->localeChanged();
+            QVERIFY2(!m_controller->languageNoteApplicable(), locale);
+            QVERIFY2(m_controller->languageNote({QStringLiteral("org.kde.plasma.keyboard.fr/mobile-azerty")}).isEmpty(), locale);
+        }
+        // ...while a Latin one under the same kind of id does.
+        m_controller->setLayout(QStringLiteral("org.kde.plasma.keyboard.pl_PL/mobile-qwerty"));
+        m_editor->m_locale = QStringLiteral("pl_PL");
+        Q_EMIT m_editor->localeChanged();
+        QVERIFY(m_controller->languageNoteApplicable());
+        // A supported language is never "unsupported".
+        m_controller->setLayout(QStringLiteral("org.kde.plasma.keyboard.de_DE/mobile-qwertz"));
+        m_editor->m_locale = QStringLiteral("de_DE");
+        Q_EMIT m_editor->localeChanged();
+        QVERIFY(!m_controller->languageNoteApplicable());
     }
 
     void replacementCountsUtf8Bytes()

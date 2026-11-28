@@ -16,6 +16,10 @@ namespace swipekb {
 // Folder holding the language's files: the installed data folder for English, the language-pack folder
 // (SWIPEKB_LANGUAGE_PACKS, else <baseDir>/language-packs) for every other language.
 QString languageModelRoot(const QString &locale, const QString &baseDir);
+// True when `locale` is one of the swipe languages AND its pack resolves (files present and verified). Does file checks, so
+// call it only at note time, never per touch. WHY the default physical layout per language: the note asks "could this
+// language swipe", not "on this keyboard"; QWERTZ for German, AZERTY for French, QWERTY otherwise.
+bool localeCanSwipe(const QString &locale, const QString &baseDir);
 // Accented letters that have no key of their own are swiped through their base key (e.g. é through e).
 std::unordered_map<char32_t, char32_t> popupAliasesFor(const QString &language);
 // Fills the engine setup for this profile from its verified files (dictionary, n-gram pack, swipe model).

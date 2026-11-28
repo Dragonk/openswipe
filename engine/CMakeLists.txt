@@ -50,3 +50,6 @@ add_executable(test_swap tests/test_swap.cpp)
 target_link_libraries(test_swap PRIVATE swipekb_engine GTest::gtest_main)
 add_test(NAME engine_swap COMMAND test_swap)
 set_tests_properties(engine_swap PROPERTIES ENVIRONMENT "SWIPEKB_ASSETS=${SWIPEKB_ASSETS}")
+# WHY serial: it contains a wall-clock speed check (60 ms per word). It passes alone (about 70 s) but failed whenever ctest
+# ran other heavy tests beside it (-j4), a false alarm that hid real ones.
+set_tests_properties(engine_swap PROPERTIES RUN_SERIAL TRUE)

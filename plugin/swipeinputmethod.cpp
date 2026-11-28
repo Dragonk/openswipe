@@ -785,18 +785,8 @@ bool SwipeInputMethod::languageNoteApplicable() const
 QString SwipeInputMethod::languageNote(const QStringList &enabledLocales) const
 {
     if (!languageNoteApplicable()) return {};
-    // WHY the same four languages as resolveProfile(): this sentence must name what actually swipes.
-    static const QStringList supported{"en","es","fr","de"};
-    bool switchable=false;
-    for (const auto &l:enabledLocales)
-        if (supported.contains(swipekb::canonicalLocale(l).section('-',0,0))) { switchable=true; break; }
-    const QString base=QStringLiteral("Swipe works in English, Spanish, French and German. ");
-    if (switchable) return base+QStringLiteral("Tap \U0001F310 to switch.");
-    // WHY a different sentence in the Flatpak: its keyboard has its own language list; the desktop's System Settings
-    // page does not reach it. /.flatpak-info exists inside every Flatpak sandbox, FLATPAK_ID is set by the runtime.
-    if (qEnvironmentVariableIsSet("FLATPAK_ID") || QFileInfo::exists(QStringLiteral("/.flatpak-info")))
-        return base+QStringLiteral("Add one in the keyboard's language settings.");
-    return base+QStringLiteral("Add one in System Settings \u2192 Keyboard \u2192 On-Screen Keyboard.");
+    // WHY shared: the Plasma 6.9 front end shows the very same sentence (languageprofile.cpp).
+    return swipekb::unsupportedLanguageNote(enabledLocales);
 }
 
 int SwipeInputMethod::beginSwipe()

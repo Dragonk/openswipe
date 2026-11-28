@@ -18,6 +18,16 @@ foreach(_shard 0 1 2)
         ENVIRONMENT "SWIPEKB_TEST_MODEL_DATA=${SWIPEKB_TEST_MODEL_DATA};QT_QPA_PLATFORM=offscreen;SWIPEKB_TEST_SHARD=${_shard}/3")
 endforeach()
 
+# Issue #27: the real SwipeLayer.qml with real touch events, a fake controller that cannot swipe and fake keys.
+qt_add_executable(tst_plasma69_swipelayer tst_swipelayer.cpp)
+target_link_libraries(tst_plasma69_swipelayer PRIVATE Qt6::Quick Qt6::Qml Qt6::Test)
+target_compile_definitions(tst_plasma69_swipelayer PRIVATE SWIPEKB_QML_DIR="${SWIPEKB_QML_DIR}")
+add_dependencies(tst_plasma69_swipelayer swipekeyboard69 swipekeyboard69plugin)
+add_test(NAME plasma69_swipelayer COMMAND tst_plasma69_swipelayer)
+# WHY private folders: a test must never touch the real keyboard's data in ~/.local/share/swipe-keyboard.
+set_tests_properties(plasma69_swipelayer PROPERTIES ENVIRONMENT
+    "QT_QPA_PLATFORM=offscreen;HOME=${CMAKE_CURRENT_BINARY_DIR}/swipelayer-home;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/swipelayer-home/.local/share;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/swipelayer-home/.config;XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/swipelayer-home/.cache")
+
 # WHY a symbol check: the 6.9 module must never carry FUTO's or ExecuTorch's code (owner decision 2026-10-23).
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_test(NAME plasma69_no_futo

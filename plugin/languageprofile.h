@@ -7,6 +7,7 @@
 #pragma once
 #include <QHash>
 #include <QString>
+#include <QStringList>
 #include <QtGlobal>
 
 namespace swipekb {
@@ -23,6 +24,10 @@ struct ProfileSnapshot {
 // WHY a shared constant: the "swipe works in..." note (swipeinputmethod.cpp) must fire for exactly this reason and no
 // other, so both sides name it once instead of repeating a sentence that a rewording could silently break.
 inline constexpr const char *UnsupportedLanguageReason="Unsupported language";
+// The sentence shown after a clear swipe in a language that cannot swipe (issue #27); both front ends use it so the
+// wording lives once. `enabledLocales` = the keyboard's enabled languages ("it_IT", "fr", "es-ES" ... any spelling).
+// Points at the language key when one of them swipes, else at where languages are added (different place in a Flatpak).
+QString unsupportedLanguageNote(const QStringList &enabledLocales);
 QString canonicalLocale(const QString &locale);
 // Path of <dir>/swipe-model.bin when its size and SHA-256 equal the pin in assets.lock.json ("trained_models.swipe"),
 // else an empty string (the engine then runs geometry-only). resolveProfile() puts the verified file in the

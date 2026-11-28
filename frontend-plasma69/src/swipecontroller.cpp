@@ -275,6 +275,33 @@ bool SwipeController::fieldAllowsSwipe() const
     return ready() && m_editor && m_editor->active() && !(m_editor->hints() & kPrivateHints);
 }
 
+bool SwipeController::languageNoteApplicable() const
+{
+    // WHY only this reason: a missing language pack, a layout the engine does not know (Cyrillic and others) or an engine
+    // that failed to start are different problems, and "add a supported language" would be wrong advice for them.
+    return m_profile.unavailableReason == QLatin1String(swipekb::UnsupportedLanguageReason) && m_editor && m_editor->active()
+        && !(m_editor->hints() & kPrivateHints);
+}
+
+QString SwipeController::localeOfLayoutId(const QString &layoutId)
+{
+    // WHY the part before "/" then after the last dot: KDE's ids are "<package id>/<layout>", the package id ends in
+    // the locale ("org.kde.plasma.keyboard.de_DE", or just ".en").
+    return layoutId.section(QLatin1Char('/'), 0, 0).section(QLatin1Char('.'), -1);
+}
+
+QString SwipeController::languageNote(const QStringList &enabledLayoutIds) const
+{
+    if (!languageNoteApplicable()) {
+        return {};
+    }
+    QStringList locales;
+    for (const QString &id : enabledLayoutIds) {
+        locales << localeOfLayoutId(id);
+    }
+    return swipekb::unsupportedLanguageNote(locales);
+}
+
 bool SwipeController::safePredictionContext() const
 {
     return safeContext() && !(m_editor->hints() & kDenyHints) && !m_editor->preedit() && NextWordSession::allowed(editorSnapshot(), policy());

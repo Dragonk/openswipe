@@ -63,6 +63,14 @@ public:
         return m_profile.effectiveLanguage;
     }
     bool fieldAllowsSwipe() const;
+    // Issue #27: true only when swiping is off because the language has no swipe support, in a field where showing text
+    // is allowed (never a password field). Every other reason swiping is off stays silent.
+    Q_INVOKABLE bool languageNoteApplicable() const;
+    // The note's words ("" when none applies). `enabledLayoutIds` = KDE's enabled layouts ("org.kde.plasma.keyboard.it_IT/
+    // mobile-qwerty") or plain locales; the sentence is shared with the Qt Virtual Keyboard front end.
+    Q_INVOKABLE QString languageNote(const QStringList &enabledLayoutIds) const;
+    // "org.kde.plasma.keyboard.es_ES/mobile-qwerty" -> "es_ES" (a plain locale stays as it is).
+    static QString localeOfLayoutId(const QString &layoutId);
     QStringList candidates() const;
     bool undoArmed() const
     {

@@ -20,6 +20,9 @@ struct ProfileSnapshot {
     QHash<QString, VerifiedAsset> assets;
     quint64 epoch=0;
 };
+// WHY a shared constant: the "swipe works in..." note (swipeinputmethod.cpp) must fire for exactly this reason and no
+// other, so both sides name it once instead of repeating a sentence that a rewording could silently break.
+inline constexpr const char *UnsupportedLanguageReason="Unsupported language";
 QString canonicalLocale(const QString &locale);
 // Path of <dir>/swipe-model.bin when its size and SHA-256 equal the pin in assets.lock.json ("trained_models.swipe"),
 // else an empty string (the engine then runs geometry-only). resolveProfile() puts the verified file in the

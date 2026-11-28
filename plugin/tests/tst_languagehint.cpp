@@ -25,7 +25,9 @@ public:
     bool setInputMode(const QString &, QVirtualKeyboardInputEngine::InputMode) override { return true; }
     bool setTextCase(QVirtualKeyboardInputEngine::TextCase) override { return true; }
     bool keyEvent(Qt::Key key, const QString &, Qt::KeyboardModifiers) override { keys.append(key); return false; }
-    Q_INVOKABLE bool isReady() const { return false; }
+    bool ready = false;
+    Q_INVOKABLE bool isReady() const { return ready; }
+    Q_INVOKABLE bool isReadyForLayout(const QVariantList &) const { return false; }
     Q_INVOKABLE void finishSwipe(const QVariantList &, const QVariantList &, int) {}
     Q_INVOKABLE bool languageNoteApplicable() const { return applicable; }
     Q_INVOKABLE QString languageNote(const QStringList &locales) { lastLocales = locales; return QStringLiteral("NOTE-TEXT"); }
@@ -45,8 +47,19 @@ class LanguageHintTest : public QObject {
         fixture.setData(R"(
             import QtQuick
             import QtQuick.VirtualKeyboard
+            import QtQuick.VirtualKeyboard.Settings
             Item { width: 800; height: 260
                 property var context: InputContext
+                // WHY these two: the real Keyboard item has alternativeKeys (the layer finds its host through it) and owns
+                // a "wordCandidateView" list; the note is placed over that list when it has height.
+                property var alternativeKeys: ({active: false})
+                property real barHeight: 40
+                property alias editor: editor
+                property alias bar: bar
+                function activeNow() { return VirtualKeyboardSettings.activeLocales.length > 0
+                    ? VirtualKeyboardSettings.activeLocales : VirtualKeyboardSettings.availableLocales }
+                ListView { id: bar; objectName: "wordCandidateView"; y: 220; width: 800; height: parent.barHeight }
+                TextInput { id: editor; x: 0; y: 230; width: 10; height: 10; focus: true }
                 property alias touch: touch
                 property alias layout: layout
                 property int resets: 0
@@ -57,6 +70,10 @@ class LanguageHintTest : public QObject {
                             property int key: 0x41; property string text: rows[index]
                             x: (index < 10 ? index : index < 19 ? index - 10 : index - 19) * 40
                             y: index < 10 ? 0 : index < 19 ? 50 : 100; width: 40; height: 50 } }
+                    // Non-letter keys of the bottom row: Space, Backspace, Shift (none can start a swipe).
+                    Item { x: 300; y: 150; width: 200; height: 50; property int key: Qt.Key_Space; property string text: " " }
+                    Item { x: 600; y: 150; width: 100; height: 50; property int key: Qt.Key_Backspace; property string text: "" }
+                    Item { x: 700; y: 150; width: 100; height: 50; property int key: Qt.Key_Shift; property string text: "" }
                 }
                 MultiPointTouchArea { id: touch; anchors.fill: layout
                     property bool down: false
@@ -85,6 +102,7 @@ class LanguageHintTest : public QObject {
     QQuickItem *note() const { return layer->findChild<QQuickItem *>("swipeLanguageNote", Qt::FindChildrenRecursively)
                                   ?: window.contentItem()->findChild<QQuickItem *>("swipeLanguageNote"); }
     bool noteVisible() const { auto *n = note(); return n && n->isVisible(); }
+    bool hintWatching() const { return layer->property("hintId").toInt() != -1; }
     int resets() const { return root->property("resets").toInt(); }
     // The centre of letter key `col` in row `row`.
     static QPoint at(int row, int col) { return QPoint(col * 40 + 20, row * 50 + 25); }
@@ -157,6 +175,120 @@ private slots:
     void aVerticalScrubAcrossRowsAlsoCounts() {
         press(at(0, 2)); dragTo(at(0, 2), at(2, 4)); lift(at(2, 4));
         QVERIFY(noteVisible());
+    }
+
+    void theNoteIsPlacedOverTheGuessBarWhenItHasHeight() {
+        press(at(1, 3)); dragTo(at(1, 3), at(1, 7)); lift(at(1, 7));
+        QVERIFY(noteVisible());
+        QCOMPARE(note()->y(), 220.0);
+        QVERIFY(note()->height() >= 40.0);
+    }
+    void aZeroHeightGuessBarStillGivesAVisibleNote() {
+        // Review finding 1: the bar exists but has no height; the note must still be visible when the letter is swallowed.
+        root->setProperty("barHeight", 0);
+        const int before = resets();
+        press(at(1, 3)); dragTo(at(1, 3), at(1, 7)); lift(at(1, 7));
+        QCOMPARE(resets(), before + 1);
+        QVERIFY(noteVisible());
+        QCOMPARE(note()->y(), 0.0);                         // over the top row of the keyboard instead
+        QVERIFY(note()->height() > 0.0);
+        root->setProperty("barHeight", 40);
+    }
+    void withNoPlaceForTheNoteTheLetterIsNotSwallowed() {
+        // No keyboard item can be found (alternativeKeys gone): nowhere to show the note, so the letter must type.
+        root->setProperty("alternativeKeys", QVariant());
+        const int before = resets();
+        press(at(1, 3)); dragTo(at(1, 3), at(1, 7)); lift(at(1, 7));
+        QVERIFY(!noteVisible());
+        QCOMPARE(resets(), before);
+        QCOMPARE(method.keys.size(), 1);
+        root->setProperty("alternativeKeys", QVariantMap{{"active", false}});
+    }
+    void aFingerJitteringAcrossThreeKeysWithoutMovingStillTypesItsLetter() {
+        // Review finding 2: lands where four keys meet and wobbles over three of them, moving a few pixels in total.
+        const int before = resets();
+        press(QPoint(159, 49)); move(QPoint(161, 49)); move(QPoint(161, 51)); move(QPoint(159, 51));
+        QTest::qWait(25);
+        lift(QPoint(159, 51));
+        QVERIFY(!noteVisible());
+        QCOMPARE(resets(), before);
+        QCOMPARE(method.keys.size(), 1);
+    }
+    void theLocalesHandedToTheNoteAreTheKeyboardsActiveOnes() {
+        press(at(1, 3)); dragTo(at(1, 3), at(1, 7)); lift(at(1, 7));
+        QStringList expect;
+        QVariant v;
+        QMetaObject::invokeMethod(root.get(), "activeNow", Q_RETURN_ARG(QVariant, v));
+        for (const auto &x : v.toStringList()) expect << x;
+        QCOMPARE(method.lastLocales, expect);
+    }
+    void nothingHappensInPasswordFields() {
+        // The QML gate itself (not only the input method's): fake input method says "applies", the field says "password".
+        QObject *editor = qvariant_cast<QObject *>(root->property("editor"));
+        editor->setProperty("inputMethodHints", int(Qt::ImhHiddenText | Qt::ImhSensitiveData));
+        QTRY_VERIFY(int(ic->inputMethodHints()) & Qt::ImhHiddenText);
+        const int before = resets();
+        press(at(1, 3)); dragTo(at(1, 3), at(1, 7)); lift(at(1, 7));
+        QVERIFY(!noteVisible());
+        QCOMPARE(resets(), before);
+        QCOMPARE(method.keys.size(), 1);
+        editor->setProperty("inputMethodHints", int(Qt::ImhNone));
+        QTRY_VERIFY(!(int(ic->inputMethodHints()) & Qt::ImhHiddenText));
+    }
+    void aTapAtTheNotesPositionTypesTheKeyUnderItNeverTheNote() {
+        root->setProperty("barHeight", 0);                  // note over the top row, where taps can reach
+        press(at(1, 3)); dragTo(at(1, 3), at(1, 7)); lift(at(1, 7));
+        QVERIFY(noteVisible());
+        const QPoint inside(note()->x() + 100, note()->y() + 10);
+        press(inside); lift(inside);
+        QVERIFY(!noteVisible());                            // the touch dismissed it
+        QCOMPARE(method.keys.size(), 1);                    // and typed only the ordinary key beneath
+        root->setProperty("barHeight", 40);
+    }
+    void whenSwipingWorksNothingNewHappens() {
+        method.ready = true;
+        const int before = resets();
+        press(at(1, 3));
+        QVERIFY(!hintWatching());
+        dragTo(at(1, 3), at(1, 7)); lift(at(1, 7));
+        QVERIFY(!noteVisible());
+        QCOMPARE(resets(), before);
+        method.ready = false;
+    }
+    void aSwipeStartingOnSpaceBackspaceOrShiftIsNotWatched() {
+        for (const QPoint start : {QPoint(400, 175), QPoint(650, 175), QPoint(750, 175)}) {
+            const int before = resets();
+            press(start);
+            QVERIFY(!hintWatching());
+            dragTo(start, QPoint(100, 125)); dragTo(QPoint(100, 125), QPoint(100, 25));
+            QVERIFY(!hintWatching());
+            lift(QPoint(100, 25));
+            QVERIFY(!noteVisible());
+            // Space has its own older cursor-slide handling that may drop Qt's press; the hint watcher must add nothing.
+            if (start.x() != 400) QCOMPARE(resets(), before);
+        }
+    }
+    void aSecondFingerEndsTheWatchAndNothingIsSwallowed() {
+        const int before = resets();
+        press(at(1, 3));
+        QVERIFY(hintWatching());
+        QTest::touchEvent(&window, touch).press(1, at(0, 9), &window).stationary(0);
+        QVERIFY(!hintWatching());
+        for (int col = 4; col <= 8; ++col)
+            QTest::touchEvent(&window, touch).move(0, at(1, col), &window).stationary(1);
+        QTest::touchEvent(&window, touch).release(0, at(1, 8), &window).release(1, at(0, 9), &window);
+        QTest::qWait(25);
+        QVERIFY(!noteVisible());
+        QCOMPARE(resets(), before);
+    }
+    // Last on purpose: it destroys the layer.
+    void aLayerDestroyedWhileTheNoteIsShownLeavesNothingBehind() {
+        layer->setProperty("languageNoteMs", 200);
+        press(at(1, 3)); dragTo(at(1, 3), at(1, 7)); lift(at(1, 7));
+        QVERIFY(noteVisible());
+        layer.reset();                                      // timer still running
+        QVERIFY(!window.contentItem()->findChild<QQuickItem *>("swipeLanguageNote"));
+        QTest::qWait(300);                                  // the timer must not fire into a dead layer
     }
 };
 QTEST_MAIN(LanguageHintTest)

@@ -36,19 +36,34 @@ QString canonicalLocale(const QString &locale)
     if (parts.size()>1 && parts[1]=="Latn" && QStringList{"en","es","fr","de"}.contains(parts[0])) parts.removeAt(1);
     return parts.join('-');
 }
-QString unsupportedLanguageNote(const QStringList &enabledLocales)
+bool runningInOpenSwipeFlatpak()
+{
+    // WHY the exact app id and the variable only (CI 2026-11-27): /.flatpak-info and a bare FLATPAK_ID are also true inside
+    // flatpak-builder's build sandbox and inside any other Flatpak app, where the "OpenSwipe's language settings" wording
+    // would be wrong. The launcher itself refuses to run under any other id.
+    return qEnvironmentVariable("FLATPAK_ID")==QLatin1String("org.itsdestin.SwipeKeyboard");
+}
+QString unsupportedLanguageNote(const QStringList &enabledLocales, const std::function<bool(const QString &)> &canSwipe, bool flatpak)
 {
     // WHY the same four languages as resolveProfile(): this sentence must name what actually swipes.
     static const QStringList supported{"en","es","fr","de"};
     bool switchable=false;
-    for (const auto &l:enabledLocales)
-        if (supported.contains(canonicalLocale(l).section('-',0,0))) { switchable=true; break; }
+    for (const auto &l:enabledLocales) {
+        if (!supported.contains(canonicalLocale(l).section('-',0,0))) continue;
+        // WHY ask the caller whether its pack is really installed (review 2026-11-27): a language that is enabled but whose
+        // pack is missing or damaged cannot swipe, so "Tap the globe to switch" would send the person to another dead end.
+        // Runs only when a note is about to be shown (rare), never per touch.
+        if (!canSwipe || canSwipe(l)) { switchable=true; break; }
+    }
     const QString base=QStringLiteral("Swipe works in English, Spanish, French and German. ");
     if (switchable) return base+QStringLiteral("Tap \U0001F310 to switch.");
     // WHY a different sentence in the Flatpak: its keyboard has its own language list; the desktop's System Settings
-    // page does not reach it. /.flatpak-info exists inside every Flatpak sandbox, FLATPAK_ID is set by the runtime.
-    if (qEnvironmentVariableIsSet("FLATPAK_ID") || QFileInfo::exists(QStringLiteral("/.flatpak-info")))
-        return base+QStringLiteral("Add one in the keyboard's language settings.");
+    // page does not reach it. `flatpak` is decided once by the caller (runningInOpenSwipeFlatpak()), so tests are exact.
+    // WHY not "the keyboard's language settings": on a tablet that phrase leads nowhere findable. The Flatpak adds English
+    // itself when the system language cannot swipe, so reaching this line means the person removed it; the download page's
+    // Help section says where to put it back.
+    if (flatpak)
+        return base+QStringLiteral("Add one in OpenSwipe's language settings (see Help on its download page).");
     return base+QStringLiteral("Add one in System Settings \u2192 Keyboard \u2192 On-Screen Keyboard.");
 }
 static QString localPath(const QString &root, const QString &relative)

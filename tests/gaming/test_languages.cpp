@@ -66,9 +66,39 @@ TEST(EnabledLocales, EmptyListFallsBackToTheSystemLanguageLikeTheDesktopKeyboard
 {
     // Plasma Keyboard: no enabled locales -> only the system locale; "C" counts as en_US.
     EXPECT_EQ(effectiveLocales({}, "de_DE.UTF-8"), (QStringList{"de-DE"}));
+    EXPECT_EQ(effectiveLocales({}, "es_MX.UTF-8@euro"), (QStringList{"es-MX"}));
     EXPECT_EQ(effectiveLocales({}, "C"), (QStringList{"en-US"}));
     EXPECT_EQ(effectiveLocales({}, "POSIX"), (QStringList{"en-US"}));
     EXPECT_EQ(effectiveLocales({"es-ES"}, "de_DE"), (QStringList{"es-ES"}));
+}
+
+TEST(EnabledLocales, ASystemLanguageThatCannotSwipeGetsEnglishBesideItLikeTheFlatpakLauncher)
+{
+    // Owner decision 2026-11-27: the launcher adds en_US only when the desktop keyboard starts; Gaming Mode mirrors it.
+    EXPECT_EQ(effectiveLocales({}, "it_IT.UTF-8"), (QStringList{"it-IT", "en-US"}));
+    EXPECT_EQ(effectiveLocales({}, "pl_PL"), (QStringList{"pl-PL", "en-US"}));
+    EXPECT_EQ(pickLocale(effectiveLocales({}, "it_IT.UTF-8"), "en"), QString("en-US"));
+    // A saved choice is never touched, even one without English.
+    EXPECT_EQ(effectiveLocales({"it-IT"}, "it_IT"), (QStringList{"it-IT"}));
+    // Unreadable system language: still nothing guessed.
+    EXPECT_TRUE(effectiveLocales({}, "xx_").isEmpty());
+}
+
+TEST(EnabledLocales, LayoutIdsFromNewerPlasmaKeyboardWinOverLocales)
+{
+    QTemporaryDir dir;
+    const QString path = dir.filePath("plasmakeyboardrc");
+    QFile f(path);
+    ASSERT_TRUE(f.open(QIODevice::WriteOnly));
+    f.write("[General]\nenabledLocales=es_ES\n"
+            "enabledKeyboardLayoutIds=org.kde.plasma.keyboard.de_DE/mobile-qwertz,org.kde.plasma.keyboard.en/mobile-qwerty\n");
+    f.close();
+    EXPECT_EQ(readEnabledLocales(path), (QStringList{"de-DE", "en"}));
+    // An empty id list falls back to enabledLocales.
+    ASSERT_TRUE(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    f.write("[General]\nenabledLocales=es_ES\nenabledKeyboardLayoutIds=\n");
+    f.close();
+    EXPECT_EQ(readEnabledLocales(path), (QStringList{"es-ES"}));
 }
 
 TEST(EnabledLocales, PickTakesTheFirstEnabledLocaleOfTheLanguage)

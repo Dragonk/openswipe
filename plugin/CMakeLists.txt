@@ -103,7 +103,7 @@ add_test(NAME plugin_languagenote COMMAND tst_languagenote)
 # WHY private folders: a test must never read or write the real keyboard's data in ~/.local/share/swipe-keyboard.
 foreach(t languagehint languagenote)
     set_tests_properties(plugin_${t} PROPERTIES ENVIRONMENT
-        "QT_QPA_PLATFORM=offscreen;QT_IM_MODULE=qtvirtualkeyboard;QT_VIRTUALKEYBOARD_DESKTOP_DISABLE=1;SWIPEKB_DATA=${CMAKE_CURRENT_BINARY_DIR}/test-data-${t};HOME=${CMAKE_CURRENT_BINARY_DIR}/test-home-${t};XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-home-${t}/.local/share;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-home-${t}/.config;XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-home-${t}/.cache")
+        "SWIPEKB_TEST_LANGUAGE_PACKS=${SWIPEKB_TEST_LANGUAGE_PACKS};QT_QPA_PLATFORM=offscreen;QT_IM_MODULE=qtvirtualkeyboard;QT_VIRTUALKEYBOARD_DESKTOP_DISABLE=1;SWIPEKB_DATA=${CMAKE_CURRENT_BINARY_DIR}/test-data-${t};HOME=${CMAKE_CURRENT_BINARY_DIR}/test-home-${t};XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-home-${t}/.local/share;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-home-${t}/.config;XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-home-${t}/.cache")
 endforeach()
 qt_add_executable(test_prediction ../engine/tests/test_prediction.cpp)
 target_link_libraries(test_prediction PRIVATE swipekb_engine Qt6::Test)
@@ -145,7 +145,7 @@ qt_add_qml_module(swipekeyboard
     OUTPUT_DIRECTORY ${SWIPEKB_QML_DIR}/SwipeKeyboard
     QML_FILES SwipeCapture.qml
     SOURCES swipeinputmethod.h swipeinputmethod.cpp nextwordworker.h nextwordworker.cpp windowblur.h windowblur.cpp
-            learningmanager.h learningmanager.cpp
+            learningmanager.h learningmanager.cpp languagenotetext.h
 )
 target_link_libraries(swipekeyboard PRIVATE Qt6::Quick Qt6::VirtualKeyboard KF6::WindowSystem swipekb_session swipekb_swapflow swipekb_recorder swipekb_engine swipekb_language)
 # WHY PUBLIC include of the engine headers: swipekeyboard links the engine PRIVATE, so tests that include the plugin's

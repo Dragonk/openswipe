@@ -35,8 +35,15 @@ QStringList readEnabledLocales(const QString &settingsFile)
     // The file is only ever read, never created or changed.
     QSettings settings(settingsFile, QSettings::IniFormat);
     QStringList out;
+    // WHY layout ids first: newer Plasma Keyboard (6.9 development line) stores the person's choice as layout ids like
+    // "org.kde.plasma.keyboard.it_IT/mobile-qwerty" and they win over enabledLocales. The locale is the part of the package
+    // id after its last dot (same rule as the 6.9 front end's SwipeController::localeOfLayoutId). Empty list: use locales.
+    QStringList raws;
     // WHY no "General/" prefix: QSettings treats the [General] section as its top level.
-    for (const QString &raw : settings.value(QStringLiteral("enabledLocales")).toStringList()) {
+    for (const QString &id : settings.value(QStringLiteral("enabledKeyboardLayoutIds")).toStringList())
+        if (!id.trimmed().isEmpty()) raws << id.trimmed().section(QLatin1Char('/'), 0, 0).section(QLatin1Char('.'), -1);
+    if (raws.isEmpty()) raws = settings.value(QStringLiteral("enabledLocales")).toStringList();
+    for (const QString &raw : raws) {
         // WHY the plugin's own parser: the same tag spelling and the same rejection of malformed tags.
         const QString tag = swipekb::canonicalLocale(raw.trimmed());
         if (!tag.isEmpty() && !out.contains(tag)) out.append(tag);
@@ -49,11 +56,19 @@ QString systemLocaleName() { return QLocale::system().name(); }
 QStringList effectiveLocales(const QStringList &enabled, const QString &systemLocale)
 {
     if (!enabled.isEmpty()) return enabled;
-    // Same fallback as Plasma Keyboard's main.qml: no enabled locales -> the current system locale; "C" -> en_US.
+    // Plasma Keyboard 6.7 (src/qml/main.qml, updateLocales) does this when nothing is enabled: the keyboard offers only
+    // Qt.locale().name, and "C" counts as en_US. (An invalid name makes Qt show every layout; we never guess that.)
     QString name = systemLocale.section('.', 0, 0).section('@', 0, 0);
     if (name.isEmpty() || name == QLatin1String("C") || name == QLatin1String("POSIX")) name = QStringLiteral("en_US");
     const QString tag = swipekb::canonicalLocale(name);
-    return tag.isEmpty() ? QStringList{} : QStringList{tag};
+    if (tag.isEmpty()) return {};
+    // WHY English as a second language (owner decision 2026-11-27): the Flatpak launcher (packaging/flatpak/launch.py) writes
+    // "<system language>,en_US" into the keyboard's settings, but only when the Desktop keyboard starts. Someone who only ever
+    // uses Gaming Mode would otherwise get no swiping at all, silently. The daemon runs inside the same Flatpak, so it applies
+    // the same decision in memory (nothing is written): a system language that cannot swipe gets English beside it.
+    static const QStringList swipeLanguages{"en", "es", "fr", "de"};
+    if (!swipeLanguages.contains(tag.section('-', 0, 0))) return QStringList{tag, QStringLiteral("en-US")};
+    return QStringList{tag};
 }
 
 QString pickLocale(const QStringList &enabled, const QString &language)

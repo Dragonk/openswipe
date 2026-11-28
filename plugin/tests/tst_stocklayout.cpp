@@ -845,6 +845,81 @@ private slots:
         QVERIFY2(QRegularExpression(QStringLiteral("^swipe \\d+ points -> \\d+ candidates in \\d+ ms$"))
                      .match(swipeMessages.first()).hasMatch(), qPrintable(swipeMessages.first()));
     }
+
+    // Issue #27, the case the first version missed (real Fedora VM, 2026-11-27): Italian keeps Qt's own input method, yet a
+    // clear swipe must still say why nothing was typed. Real stock layout, real InputPanel, real touch events.
+    void italianKeepsStockTypingAndShowsTheNoteAfterAClearSwipe()
+    {
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData(R"(
+            import QtQuick
+            import QtQuick.VirtualKeyboard
+            import QtQuick.VirtualKeyboard.Settings
+            Item {
+                width: 1000; height: 500
+                property alias text: editor.text
+                property QtObject hookedInputMethod: InputContext.inputEngine.inputMethod
+                function focusEditor() { editor.forceActiveFocus() }
+                Component.onCompleted: { VirtualKeyboardSettings.locale = "it_IT"; editor.forceActiveFocus() }
+                TextInput { id: editor; width: parent.width; height: 40; focus: true }
+                InputPanel { width: parent.width; anchors.bottom: parent.bottom; active: true }
+            }
+        )", QUrl());
+        std::unique_ptr<QObject> root(component.create());
+        QVERIFY2(root, qPrintable(component.errorString()));
+        auto *item = qobject_cast<QQuickItem *>(root.get());
+        QQuickWindow window;
+        window.resize(1000, 500);
+        item->setParentItem(window.contentItem());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QTRY_VERIFY_WITH_TIMEOUT(swipeLayout(item), 10000);
+        auto *capture = swipeLayout(item)->property("swipeCapture").value<QObject *>();
+        QVERIFY2(capture, "the note-only hook was not installed on the real it_IT layout");
+        QVERIFY(capture->property("noteOnly").toBool());
+        // Qt's own input method stays: ours would be named SwipeInputMethod.
+        auto *method = root->property("hookedInputMethod").value<QObject *>();
+        QVERIFY(!method || !QByteArray(method->metaObject()->className()).contains("SwipeInputMethod"));
+        // Find real letter keys and wait for the layout to settle (same reason as the spacebar test).
+        QMap<QString, QQuickItem *> letters;
+        std::function<void(QQuickItem *)> walk = [&](QQuickItem *node) {
+            const QVariant text = node->property("text");
+            if (node->isVisible() && node->property("key").isValid() && text.typeId() == QMetaType::QString
+                    && text.toString().size() == 1 && text.toString().at(0).isLetter() && node->width() > 10)
+                letters.insert(text.toString(), node);
+            for (QQuickItem *child : node->childItems()) walk(child);
+        };
+        auto centre = [&](const QString &l) { auto *k = letters.value(l); return k->mapToScene(QPointF(k->width() / 2, k->height() / 2)).toPoint(); };
+        QTRY_VERIFY_WITH_TIMEOUT(([&] { letters.clear(); walk(window.contentItem()); QTest::qWait(250);
+                                        return letters.contains("a") && letters.contains("l") && letters.contains("g"); })(), 15000);
+        auto *a = letters.value("a");
+        auto device = QTest::createTouchDevice();
+        auto noteItem = [&]() { return capture->findChild<QQuickItem *>("swipeLanguageNote"); };  // WHY capture: the note is owned by it, and the loaded layout is not in the window's object tree
+        // 1) a plain tap types its letter and shows nothing.
+        QTest::touchEvent(&window, device).press(0, centre("a"), &window).commit();
+        QTest::touchEvent(&window, device).release(0, centre("a"), &window).commit();
+        // WHY toLower: Qt capitalises the first letter of a sentence.
+        QTRY_COMPARE_WITH_TIMEOUT(root->property("text").toString().toLower(), QStringLiteral("a"), 3000);
+        QVERIFY(!noteItem() || !noteItem()->isVisible());
+        // 2) a clear swipe across the home row: no stray letter, and the note is shown.
+        const QPoint from = centre("a"), to = centre("l");
+        QTest::touchEvent(&window, device).press(0, from, &window).commit();
+        const int steps = qMax(1, int(QLineF(from, to).length() / 4));
+        for (int i = 1; i <= steps; ++i)
+            QTest::touchEvent(&window, device).move(0, from + (to - from) * i / steps, &window).commit();
+        QTest::touchEvent(&window, device).release(0, to, &window).commit();
+        QTRY_VERIFY_WITH_TIMEOUT(noteItem() && noteItem()->isVisible(), 3000);
+        QCOMPARE(root->property("text").toString().toLower(), QStringLiteral("a"));        // nothing added by the swipe
+        auto *words = noteItem()->findChild<QQuickItem *>("swipeLanguageNoteText");
+        QVERIFY(words && words->property("text").toString().startsWith(QStringLiteral("Swipe works in English, Spanish, French and German.")));
+        // 3) the next touch dismisses it and types normally.
+        QTest::touchEvent(&window, device).press(0, centre("g"), &window).commit();
+        QTest::touchEvent(&window, device).release(0, centre("g"), &window).commit();
+        QTRY_VERIFY_WITH_TIMEOUT(!noteItem()->isVisible(), 2000);
+        QTRY_COMPARE_WITH_TIMEOUT(root->property("text").toString().toLower(), QStringLiteral("ag"), 3000);
+        Q_UNUSED(a);
+    }
 };
 
 // WHY not QTEST_MAIN: CTest runs this suite in three parts (SWIPEKB_TEST_SHARD, testshard.h); productionCallbacks'

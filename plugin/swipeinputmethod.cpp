@@ -786,7 +786,9 @@ QString SwipeInputMethod::languageNote(const QStringList &enabledLocales) const
 {
     if (!languageNoteApplicable()) return {};
     // WHY shared: the Plasma 6.9 front end shows the very same sentence (languageprofile.cpp).
-    return swipekb::unsupportedLanguageNote(enabledLocales);
+    return swipekb::unsupportedLanguageNote(enabledLocales, [](const QString &l) {
+        return swipekb::localeCanSwipe(l, SwipeRecorder::modelDir());
+    }, swipekb::runningInOpenSwipeFlatpak());
 }
 
 int SwipeInputMethod::beginSwipe()

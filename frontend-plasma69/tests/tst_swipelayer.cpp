@@ -122,6 +122,15 @@ private Q_SLOTS:
         QVERIFY(!noteVisible());
         QCOMPARE(cancels(), 0);
     }
+    void aFingerJitteringAcrossThreeKeysWithoutMovingShowsNothing()
+    {
+        // Review finding 2: landing where four keys meet and wobbling over three of them is a tap, not a swipe.
+        press(QPoint(159, 60 + 49)); move(QPoint(161, 60 + 49)); move(QPoint(161, 60 + 51)); move(QPoint(159, 60 + 51));
+        QTest::qWait(25);
+        lift(QPoint(159, 60 + 51));
+        QVERIFY(!noteVisible());
+        QCOMPARE(cancels(), 0);
+    }
     void aClearSwipeShowsTheNoteAndDropsTheFirstKeysPress()
     {
         press(at(1, 3)); dragTo(at(1, 3), at(1, 7)); lift(at(1, 7));

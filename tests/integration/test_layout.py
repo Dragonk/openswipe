@@ -196,6 +196,65 @@ class LayoutTests(unittest.TestCase):
                 self.layout.build_overlay(src, dst)
             self.assertEqual((dst / 'precious').read_text(), 'keep')
 
+    # ---- Issue #27: the note-only hook for every other Latin layout -------------------------------------------------
+    def test_other_latin_layouts_get_the_note_only_hook_and_keep_their_input_method(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dst = Path(tmp) / 'stock', Path(tmp) / 'overlay'
+            for locale in ('en_US', 'it_IT', 'pl_PL', 'pt_BR'):
+                (src / locale).mkdir(parents=True)
+                (src / locale / 'main.qml').write_text(STOCK.replace('text: "q"', f'text: "{locale}"'))
+            (src / 'ru_RU').mkdir()
+            (src / 'ru_RU/main.qml').write_text(STOCK.replace('InputEngine.InputMode.Latin', 'InputEngine.InputMode.Cyrillic'))
+            before_ru = (src / 'ru_RU/main.qml').read_text()
+            self.layout.build_overlay(src, dst)
+            full = (dst / 'en_US/main.qml').read_text()
+            self.assertIn('createInputMethod', full)
+            self.assertIn('SwipeInputMethod {}', full)
+            for locale in ('it_IT', 'pl_PL', 'pt_BR'):
+                with self.subTest(locale=locale):
+                    result = (dst / locale / 'main.qml').read_text()
+                    # Qt's own input method (and its suggestions) stays: nothing creates or replaces one.
+                    self.assertNotIn('createInputMethod', result)
+                    self.assertNotIn('SwipeInputMethod', result)
+                    self.assertNotIn('sharedLayouts', result)
+                    self.assertIn('noteOnly: true', result)
+                    self.assertIn('LanguageNoteText', result)
+                    self.assertIn(f'text: "{locale}"', result)   # physical keys untouched
+            self.assertEqual((dst / 'ru_RU/main.qml').read_text(), before_ru)
+
+    def test_a_layout_the_note_hook_cannot_take_never_blocks_the_swipe_languages(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dst = Path(tmp) / 'stock', Path(tmp) / 'overlay'
+            (src / 'en_US').mkdir(parents=True)
+            (src / 'en_US/main.qml').write_text(STOCK)
+            (src / 'it_IT').mkdir()
+            (src / 'it_IT/main.qml').write_text(STOCK.replace('    SpaceKey {}', '    SpaceKey {}\n function createInputMethod() { return null }'))
+            (src / 'pl_PL').mkdir()
+            (src / 'pl_PL/main.qml').write_text('garbage that is not a layout')
+            (src / 'nl_NL').mkdir()      # fallback marker pointing nowhere known
+            (src / 'nl_NL/main.fallback').write_text('en_US')
+            self.layout.build_overlay(src, dst)
+            self.assertIn('SwipeInputMethod {}', (dst / 'en_US/main.qml').read_text())
+            self.assertIn('createInputMethod', (dst / 'it_IT/main.qml').read_text())   # customised: left exactly as it was
+            self.assertNotIn('noteOnly', (dst / 'it_IT/main.qml').read_text())
+            self.assertEqual((dst / 'pl_PL/main.qml').read_text(), 'garbage that is not a layout')
+
+    def test_real_stock_tree_gets_exactly_the_documented_hooks(self):
+        stock = Path('/usr/share/plasma/keyboard/layouts')
+        if not (stock / 'it_IT').is_dir():
+            self.skipTest('no stock Plasma Keyboard layouts on this machine')
+        with tempfile.TemporaryDirectory() as tmp:
+            dst = Path(tmp) / 'overlay'
+            self.layout.build_overlay(stock, dst)
+            self.assertIn('SwipeInputMethod {}', (dst / 'en_US/main.qml').read_text())
+            for locale in ('it_IT', 'pl_PL', 'pt_BR'):
+                with self.subTest(locale=locale):
+                    result = (dst / locale / 'main.qml').read_text()
+                    self.assertNotIn('createInputMethod', result)
+                    self.assertIn('noteOnly: true', result)
+            if (stock / 'ru_RU').is_dir():   # non-Latin: untouched
+                self.assertEqual((dst / 'ru_RU/main.qml').read_bytes(), (stock / 'ru_RU/main.qml').read_bytes())
+
 
 if __name__ == '__main__':
     unittest.main()

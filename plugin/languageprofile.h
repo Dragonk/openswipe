@@ -6,6 +6,7 @@
 
 #pragma once
 #include <QHash>
+#include <functional>
 #include <QString>
 #include <QStringList>
 #include <QtGlobal>
@@ -27,7 +28,12 @@ inline constexpr const char *UnsupportedLanguageReason="Unsupported language";
 // The sentence shown after a clear swipe in a language that cannot swipe (issue #27); both front ends use it so the
 // wording lives once. `enabledLocales` = the keyboard's enabled languages ("it_IT", "fr", "es-ES" ... any spelling).
 // Points at the language key when one of them swipes, else at where languages are added (different place in a Flatpak).
-QString unsupportedLanguageNote(const QStringList &enabledLocales);
+// `canSwipe(locale)` says whether that enabled language can really swipe right now (its pack is installed and genuine);
+// only such languages count as "one tap away". A null function counts every supported language (tests of the wording).
+QString unsupportedLanguageNote(const QStringList &enabledLocales, const std::function<bool(const QString &)> &canSwipe,
+                               bool flatpak);
+// True only inside OpenSwipe's own Flatpak (FLATPAK_ID is exactly its app id). Callers read this once and pass it in.
+bool runningInOpenSwipeFlatpak();
 QString canonicalLocale(const QString &locale);
 // Path of <dir>/swipe-model.bin when its size and SHA-256 equal the pin in assets.lock.json ("trained_models.swipe"),
 // else an empty string (the engine then runs geometry-only). resolveProfile() puts the verified file in the

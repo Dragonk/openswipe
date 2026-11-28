@@ -7,6 +7,6 @@ import QtQuick
 QtObject {
     property bool panelFillScreenWidth: true
     property bool characterPopupEnabled: true
-    property var enabledKeyboardLayoutIds: ["org.kde.plasma.keyboard.en/mobile-qwerty", "org.kde.plasma.keyboard.de_DE/mobile-qwertz", "org.kde.plasma.keyboard.ru_RU/mobile-jcuken"]
+    property var enabledKeyboardLayoutIds: ["org.kde.plasma.keyboard.en/mobile-qwerty", "org.kde.plasma.keyboard.de_DE/mobile-qwertz", "org.kde.plasma.keyboard.ru_RU/mobile-jcuken", "org.kde.plasma.keyboard.it_IT/mobile-qwerty"]
     property var enabledLocales: []
 }

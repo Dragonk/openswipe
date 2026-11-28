@@ -13,6 +13,14 @@ QString languageModelRoot(const QString &locale, const QString &baseDir)
     return language == "en" ? baseDir : qEnvironmentVariable("SWIPEKB_LANGUAGE_PACKS", baseDir + "/language-packs");
 }
 
+bool localeCanSwipe(const QString &locale, const QString &baseDir)
+{
+    const auto language = canonicalLocale(locale).section('-', 0, 0);
+    if (!QStringList{"en", "es", "fr", "de"}.contains(language)) return false;
+    const QString layout = language == "fr" ? QStringLiteral("azerty") : language == "de" ? QStringLiteral("qwertz") : QStringLiteral("qwerty");
+    return resolveProfile(locale, layout, QStringLiteral("Latin"), languageModelRoot(locale, baseDir), 0).capabilities.swipe;
+}
+
 std::unordered_map<char32_t, char32_t> popupAliasesFor(const QString &language)
 {
     std::unordered_map<char32_t, char32_t> aliases;

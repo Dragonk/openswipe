@@ -299,7 +299,8 @@ QString SwipeController::languageNote(const QStringList &enabledLayoutIds) const
     for (const QString &id : enabledLayoutIds) {
         locales << localeOfLayoutId(id);
     }
-    return swipekb::unsupportedLanguageNote(locales);
+    return swipekb::unsupportedLanguageNote(locales, [](const QString &l) { return swipekb::localeCanSwipe(l, modelDir()); },
+                                             swipekb::runningInOpenSwipeFlatpak());
 }
 
 bool SwipeController::safePredictionContext() const

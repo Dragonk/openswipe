@@ -488,6 +488,30 @@ private Q_SLOTS:
         QCOMPARE(text().size(), 1); // KDE's own behaviour
     }
 
+    void unsupportedLatinLanguageExplainsAClearSwipeAndKeepsKdesTyping()
+    {
+        // Issue #27 on Plasma 6.9: Italian is a Latin layout we did not generate. KDE keeps its typing (no suggestion row),
+        // but a clear swipe must still say why nothing was typed, and a tap must type normally.
+        start(true);
+        WAIT_ATTACHED();
+        m_context->keyboardController()->setCurrentLayout(QStringLiteral("org.kde.plasma.keyboard.it_IT/mobile-qwerty"));
+        QTRY_VERIFY_WITH_TIMEOUT(key(QStringLiteral("a")), 5000);
+        // WHY wait for these: the English layer is still there for a moment after the switch.
+        QTRY_VERIFY_WITH_TIMEOUT(named(QStringLiteral("swipeLayer")) && named(QStringLiteral("swipeLayer"))->property("noteOnly").toBool(), 5000);
+        QVERIFY(!named(QStringLiteral("swipeSuggestionStrip")));   // KDE's typing: no OpenSwipe suggestion row
+        tap(key(QStringLiteral("a")));
+        QCOMPARE(text().toLower(), QStringLiteral("a"));
+        QQuickItem *note = named(QStringLiteral("swipeLanguageNote"));
+        QVERIFY(!note || !note->isVisible());
+        swipe(QStringLiteral("asdfg"));
+        QTRY_VERIFY_WITH_TIMEOUT(named(QStringLiteral("swipeLanguageNote")) && named(QStringLiteral("swipeLanguageNote"))->isVisible(), 5000);
+        QCOMPARE(text().toLower(), QStringLiteral("a"));   // the swipe typed nothing
+        tap(key(QStringLiteral("s")));
+        QCOMPARE(text().toLower(), QStringLiteral("as"));
+        QQuickItem *after = named(QStringLiteral("swipeLanguageNote"));
+        QVERIFY(!after || !after->isVisible());   // dismissed by the next touch
+    }
+
     void symbolsPageHasNoSwipeButKeepsRow()
     {
         start(true);

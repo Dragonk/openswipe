@@ -306,7 +306,71 @@ class FlatpakContractTests(unittest.TestCase):
     def test_launch_adds_english_inside_the_private_config_folder_and_never_blocks_start(self):
         text = (BUNDLE / 'launch.py').read_text()
         self.assertIn('add_english_second(config_home, os.environ)', text)
-        self.assertRegex(text, r'add_english_second\(config_home, os\.environ\)\n\s+except OSError:')
+        # WHY any error, not just OSError: a surprise in an odd settings file must never leave the person with no keyboard
+        self.assertRegex(text, r'add_english_second\(config_home, os\.environ\)\n\s+except Exception:')
+
+    # One table of (environment -> language Qt gives), checked against BOTH copies of the rule (launch.py here and
+    # integration/setup.py). Keep it identical to LOCALE_TABLE in tests/integration/test_language_hint.py.
+    LOCALE_TABLE = (
+        ({}, 'en_US'), ({'LANG': ''}, 'en_US'), ({'LANG': 'C'}, 'en_US'), ({'LANG': 'POSIX'}, 'en_US'),
+        ({'LANG': 'C', 'LANGUAGE': 'it'}, 'en_US'),            # exactly C stops before LANGUAGE
+        ({'LANG': 'C.UTF-8'}, 'en_US'),                        # C.UTF-8 alone is the C locale
+        ({'LANG': 'C.UTF-8', 'LANGUAGE': 'it'}, 'it'),         # but it is not EXACTLY C, so LANGUAGE counts
+        ({'LC_ALL': 'pl_PL.UTF-8', 'LC_MESSAGES': 'de_DE', 'LANG': 'en_US'}, 'pl_PL'),
+        ({'LC_MESSAGES': 'de_DE', 'LANG': 'en_US', 'LC_NUMERIC': 'it_IT'}, 'de_DE'),
+        ({'LC_NUMERIC': 'it_IT'}, 'en_US'),
+        ({'LANG': 'en_US.UTF-8', 'LANGUAGE': 'it'}, 'it'),
+        ({'LANG': 'en_US', 'LANGUAGE': 'pl:en'}, 'pl'),
+        ({'LANG': 'en_US', 'LANGUAGE': 'en_GB'}, 'en_GB'),
+        ({'LANG': 'en_US', 'LANGUAGE': 'en'}, 'en_US'),
+        ({'LANG': 'en_US', 'LANGUAGE': 'en:it'}, 'en_US'),
+        ({'LANG': 'no_NO.UTF-8'}, 'nb_NO'), ({'LANG': 'iw_IL'}, 'he_IL'), ({'LANG': 'in_ID'}, 'id_ID'),
+        ({'LANG': 'en_US', 'LANGUAGE': 'no'}, 'nb'),
+        ({'LANG': 'zh-CN'}, 'zh_CN'), ({'LANG': 'pt-BR.UTF-8'}, 'pt_BR'),
+        ({'LANG': 'it_IT.UTF-8@euro'}, 'it_IT'),
+    )
+
+    def test_both_copies_of_the_language_rule_agree_with_qt(self):
+        launcher = self._launcher()
+        spec = importlib.util.spec_from_file_location('setup_for_locale_table', ROOT / 'integration/setup.py')
+        setup = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(setup)
+        for env, expected in self.LOCALE_TABLE:
+            with self.subTest(env=env):
+                self.assertEqual(launcher.system_locale(env), expected)
+                self.assertEqual(setup.system_locale_name(env), expected)
+
+    def test_folders_without_a_territory_and_locked_or_newer_settings_never_stop_or_change_anything(self):
+        launcher = self._launcher()
+        stock = tempfile.TemporaryDirectory()
+        self.addCleanup(stock.cleanup)
+        for name in ('en_US', 'xx', 'it', 'zh_TW', 'zh_CN'):   # 'xx' and 'it' have no underscore: must not crash the choice
+            Path(stock.name, name).mkdir()
+        self.assertIsNone(launcher.layout_for('it', stock.name))          # bare folders are not layouts
+        self.assertEqual(launcher.layout_for('zh_HK', stock.name), 'zh_TW')   # Hong Kong prefers the Taiwan layout
+        self.assertEqual(launcher.layout_for('zh_CN', stock.name), 'zh_CN')
+        nl = {'LANG': 'ja_JP.UTF-8'}
+        for before in ('[General][$i]\nenabledLocales=\n', '[General]\nenabledLocales[$i]=\n',
+                       '[Other][$i]\nx=1\n', '[General]\nenabledKeyboardLayoutIds=org.kde.plasma.keyboard.it_IT/qwerty\n',
+                       '[General]\nenabledLocales[$e]=it_IT\n'):
+            with self.subTest(before=before), tempfile.TemporaryDirectory() as config:
+                Path(config, 'plasmakeyboardrc').write_text(before)
+                self.assertFalse(launcher.add_english_second(config, nl, stock.name))
+                self.assertEqual(Path(config, 'plasmakeyboardrc').read_text(), before)
+        # an EMPTY id list does not block us
+        with tempfile.TemporaryDirectory() as config:
+            Path(config, 'plasmakeyboardrc').write_text('[General]\nenabledKeyboardLayoutIds=\n')
+            self.assertTrue(launcher.add_english_second(config, nl, stock.name))
+
+    def test_pinned_plasma_keyboard_is_the_one_the_language_rule_was_written_for(self):
+        # WHY: 6.7.5 reads only `enabledLocales`; newer Plasma Keyboard (6.9) prefers `enabledKeyboardLayoutIds`, which would
+        # make launch.py's line useless. Moving the manifest to a new Plasma Keyboard must come with a re-check of
+        # add_english_second in launch.py, then this constant updated to the new commit.
+        manifest = json.loads((BUNDLE / 'org.itsdestin.SwipeKeyboard.json').read_text())
+        module = next(m for m in manifest['modules'] if m['name'] == 'plasma-keyboard')
+        commit = re.search(r'archive/([0-9a-f]{40})/', module['sources'][0]['url']).group(1)
+        self.assertEqual(commit, 'e54f5a9d95de54c0147911de009dc12b2d711757',
+                         'plasma-keyboard moved: re-check add_english_second in launch.py (enabledKeyboardLayoutIds), then update this')
 
     def test_the_dark_question_reads_both_portal_answers_and_fails_quietly(self):
         import subprocess

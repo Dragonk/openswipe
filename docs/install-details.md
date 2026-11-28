@@ -20,7 +20,7 @@ Use **Desktop Mode** and the per-user `.flatpak` download. It bundles its own ke
 
 Before activation, run `flatpak run --command=swipe-keyboard-setup org.itsdestin.SwipeKeyboard` in Konsole. The read-only guide explains **“You may notice…”** appearance/settings/suggestion differences and asks **[y/N]** before showing setup steps. It never changes host settings: the bundle is a separate Plasma Keyboard, not a system-library replacement or removal of Maliit. Installing it alone does not select it.
 
-The keyboard entry appears in **System Settings → Virtual Keyboard**, not as an ordinary application-menu launch. Record the previous selection before choosing OpenSwipe. If the entry is missing after installation, log out and back into Desktop Mode, then reopen Settings.
+The keyboard entry appears in **System Settings → Virtual Keyboard**, not as an ordinary application-menu launch. Record the previous selection before choosing OpenSwipe (Flatpak). If the entry is missing after installation, log out and back into Desktop Mode, then reopen Settings.
 
 Open the **bundled language settings** with this ordinary-user command; no path overrides or extra permissions are needed:
 

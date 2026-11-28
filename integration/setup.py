@@ -148,59 +148,133 @@ def locale_can_swipe(name):
     return base in ('c', 'posix') or base in SWIPE_LANGUAGES
 
 
+LANGUAGE_VARIABLES = ('LC_ALL', 'LC_MESSAGES', 'LANG', 'LANGUAGE')
+# Old language codes Qt's QLocale() renames; the same table is in packaging/flatpak/launch.py (tests check both).
+LANGUAGE_ALIASES = {'no': 'nb', 'iw': 'he', 'in': 'id', 'ji': 'yi'}
+
+
+def _plain(name):
+    """'it_IT.UTF-8@euro' -> 'it_IT'; 'zh-CN' -> 'zh_CN'; 'no' -> 'nb' (Qt's QLocale() does the same)."""
+    parts = name.strip().split('.')[0].split('@')[0].replace('-', '_').split('_', 1)
+    parts[0] = LANGUAGE_ALIASES.get(parts[0].lower(), parts[0])
+    return '_'.join(parts)
+
+
 def system_locale_name(env):
     """The language Plasma Keyboard falls back to: Qt.locale().name, i.e. QLocale::system() on Linux.
 
     WHY this order (Qt's QSystemLocale::fallbackLocale): lang = LC_ALL, else LC_MESSAGES, else LANG (first non-empty).
-    Empty/"C"/"POSIX" stays C, which plasma-keyboard maps to en_US. Otherwise the FIRST entry of LANGUAGE wins when it
-    contradicts lang (another language, or another territory): KDE puts the display language in LANGUAGE and the
-    region in LANG, so region en_US + display language Italian gives an Italian keyboard. LC_NUMERIC is not used.
-    The session environment this command runs in is what the keyboard saw."""
-    def clean(value):
-        return re.split(r'[.@]', value.strip(), maxsplit=1)[0].replace('-', '_')
-
-    lang = ''
+    Empty or EXACTLY "C"/"POSIX" stops there and is C, which plasma-keyboard maps to en_US. Otherwise the FIRST entry of
+    LANGUAGE wins when it contradicts lang (another language, or another territory): KDE puts the display language in
+    LANGUAGE and the region in LANG, so region en_US + display language Italian gives an Italian keyboard. "C.UTF-8" is NOT
+    exactly "C": with LANGUAGE=it Qt still answers Italian, alone it is English. LC_NUMERIC is not used.
+    (packaging/flatpak/launch.py has the same rule; one table in the tests checks both.)"""
+    raw = ''
     for key in ('LC_ALL', 'LC_MESSAGES', 'LANG'):
-        lang = clean(env.get(key) or '')
-        if lang:
+        raw = env.get(key) or ''
+        if raw:
             break
-    if lang.upper() in ('', 'C', 'POSIX'):
+    if raw in ('', 'C', 'POSIX'):
         return 'en_US'
-    first = clean((env.get('LANGUAGE') or '').split(':')[0])
-    if first and first.upper() not in ('C', 'POSIX'):
+    lang = _plain(raw)
+    first = _plain((env.get('LANGUAGE') or '').split(':')[0])
+    if first and first not in ('C', 'POSIX'):
         lang_parts, first_parts = lang.split('_'), first.split('_')
         if (first_parts[0].lower() != lang_parts[0].lower() or
                 (len(first_parts) > 1 and first_parts[1:] != lang_parts[1:])):
             return first
-    return lang
+    return 'en_US' if lang in ('C', 'POSIX') else lang
 
 
-def keyboard_locales(env):
-    """The languages the on-screen keyboard will offer: enabledLocales from plasmakeyboardrc, else the system language."""
+def session_language_env(env, run=None):
+    """(environment to read the language from, True when nothing said what the language is and English is a guess).
+
+    WHY (issue #27 review): this command may run over SSH, sudo or cron, where LANG and friends are often unset, which would
+    wrongly say "English". The desktop session's own variables are what the keyboard saw, so when this terminal has none of them
+    we ask the user's systemd for its environment (short timeout; any failure just means we keep what we have)."""
+    if any(env.get(k) for k in LANGUAGE_VARIABLES):
+        return env, False
+    found = {}
+    try:
+        done = (run or subprocess.run)(['systemctl', '--user', 'show-environment'], capture_output=True, text=True, timeout=3)
+        if done.returncode == 0:
+            for line in (done.stdout or '').splitlines():
+                key, _, value = line.partition('=')
+                if key in LANGUAGE_VARIABLES and value:
+                    found[key] = value
+    except Exception:   # noqa: BLE001  (missing systemctl, timeout, odd output: a courtesy lookup must never fail the command)
+        found = {}
+    return ({**env, **found}, False) if found else (env, True)
+
+
+def _kconfig_list(value):
+    """Split a KConfig list value on unescaped commas, then undo KConfig's escapes (\\, for a comma, \\\\ for a backslash)."""
+    items, current, index = [], '', 0
+    while index < len(value):
+        char = value[index]
+        if char == '\\' and index + 1 < len(value):
+            following = value[index + 1]
+            current += {'s': ' ', 't': '\t', 'n': '\n'}.get(following, following)
+            index += 2
+            continue
+        if char == ',':
+            items.append(current)
+            current = ''
+        else:
+            current += char
+        index += 1
+    items.append(current)
+    return [item.strip() for item in items if item.strip()]
+
+
+def keyboard_locales(env, run=None, notes=None):
+    """The languages the on-screen keyboard will offer, in the order Plasma Keyboard uses them.
+
+    WHY three sources: Plasma Keyboard 6.9 and newer store the choice as enabledKeyboardLayoutIds (like
+    org.kde.plasma.keyboard.it_IT/qwerty) and a non-empty list wins; its settings window also blanks the older enabledLocales.
+    Plasma Keyboard 6.7/6.8 (and the Flatpak) only know enabledLocales. With neither set it uses the system language.
+    Where KConfig repeats a key, the last one wins. `notes` (a list) gets a sentence when the system language is a guess."""
     config_home = env.get('XDG_CONFIG_HOME') or str(Path(env.get('HOME') or '~').expanduser() / '.config')
-    found = []
+    ids, locales = [], []
     try:
         group = None
         for line in (Path(config_home) / 'plasmakeyboardrc').read_text(encoding='utf-8', errors='replace').splitlines():
             line = line.strip()
             if line.startswith('[') and line.endswith(']'):
-                group = line
+                group = re.sub(r'(\[\$[a-z]+\])+$', '', line)
             elif group == '[General]':
                 # WHY the optional [$e] suffix: KConfig writes it when the value may be expanded; same form kwinrc uses above.
-                match = re.match(r'enabledLocales(\[\$[a-z]+\])?\s*=(.*)$', line)
+                match = re.match(r'(enabledLocales|enabledKeyboardLayoutIds)(\[\$[a-z]+\])?\s*=(.*)$', line)
                 if match:
-                    found = [item.strip() for item in match.group(2).split(',') if item.strip()]
+                    items = _kconfig_list(match.group(3))
+                    if match.group(1) == 'enabledLocales':
+                        locales = items
+                    else:
+                        ids = items
     except (OSError, ValueError):
-        found = []   # missing or unreadable file is the normal "nothing chosen" case
-    return found or [system_locale_name(env)]
+        pass   # missing or unreadable file is the normal "nothing chosen" case
+    from_ids = []
+    for item in ids:
+        found = re.match(r'org\.kde\.plasma\.keyboard\.([^/]+)(/.*)?$', item)
+        if found and found.group(1) not in from_ids:
+            from_ids.append(found.group(1))
+    if from_ids:
+        return from_ids
+    if locales:
+        return locales
+    language_env, guessed = session_language_env(env, run)
+    if guessed and notes is not None:
+        notes.append('No language setting was found in this terminal, so English is assumed.')
+    return [system_locale_name(language_env)]
 
 
 def language_advice(env):
     """(summary line, advice line or None). Advice only, never an error; None advice means all is well."""
-    locales = keyboard_locales(env)
+    notes = []
+    locales = keyboard_locales(env, notes=notes)
     flags = [locale_can_swipe(name) for name in locales]
     listing = ', '.join(f'{name} ({"swipe works" if ok else "swipe not available"})' for name, ok in zip(locales, flags))
-    summary = f'Keyboard languages: {listing}.'
+    summary = f'Keyboard languages: {listing}.' + ''.join(' ' + note for note in notes)
     if not any(flags):
         return summary, (f'Swipe works in {SWIPE_LANGUAGE_NAMES}. Add one in System Settings \u2192 Keyboard \u2192 '
                          'On-Screen Keyboard, then switch with the \U0001F310 key.')
@@ -866,16 +940,17 @@ def main():
             for label, value in report.items():
                 print(f'{label}: {value}')
         # WHY advice is printed, never turned into a failure: an unsupported language is not an incompatibility.
+        unreadable = False
         try:
             summary, advice = language_advice(controller.env)
         except Exception:   # noqa: BLE001
             # WHY: advice is a courtesy; enable has already succeeded and must never be reported as failed because of it.
-            summary, advice = 'Keyboard languages: could not be read.', None
+            summary, advice, unreadable = 'Keyboard languages: could not be read.', None, True
         if args.action == 'check':
             print(summary)
             if advice:
                 print(advice)
-        enabled = 'OpenSwipe enabled. ' + (f'{summary} {advice}' if advice else
+        enabled = 'OpenSwipe enabled. ' + (f'{summary} {advice}' if advice else summary if unreadable else
                   f'Swipe works in {SWIPE_LANGUAGE_NAMES}; switch languages with the \U0001F310 key.')
         print({'check': 'Compatibility checks passed. Touch activation and typing still need a real KDE session test.',
                'enable': enabled,

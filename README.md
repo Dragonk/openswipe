@@ -146,7 +146,7 @@ Gaming Mode). Tested on Kubuntu 26.04 and Debian 13 (virtual machines); Leap 16 
    ```
 
    The first time it downloads KDE's app runtime from Flathub (about 700 MB).
-3. Open **System Settings → Keyboard → Virtual Keyboard**, select **OpenSwipe** and apply (not listed? log out and back in).
+3. Open **System Settings → Keyboard → Virtual Keyboard**, select **OpenSwipe (Flatpak)** and apply (not listed? log out and back in).
 
 **Languages:** the same command as on the [Steam Deck](#steam-deck--bazzite). **Updates off:** `bash install.sh --no-auto-update`.
 **Remove:** `bash uninstall.sh --remove-apps` from the download folder.
@@ -179,7 +179,7 @@ Then touch a text field. Trouble removing? See the [recovery guide](docs/install
 ## Help
 
 - **Keyboard not showing?** Touch the field rather than clicking it. With a regular package, run `swipe-keyboard check`.
-- **Swiping types only one letter?** Swiping works in English, Spanish, French and German, and the keyboard's language is one of the others. Add English: regular package, **System Settings → Keyboard → On-Screen Keyboard**; Flatpak, `flatpak run --command=kcmshell6 org.itsdestin.SwipeKeyboard kcm_plasmakeyboard` (a new Flatpak install adds English for you). Then switch with the globe key. The Flatpak needs no `swipe-keyboard enable`.
+- **Swiping types only one letter?** Swiping works in English, Spanish, French and German, and the keyboard's language is one of the others. Add English: regular package, **System Settings → Keyboard → On-Screen Keyboard**; Flatpak, `flatpak run --command=kcmshell6 org.itsdestin.SwipeKeyboard kcm_plasmakeyboard` (the Flatpak adds English for you the first time the keyboard starts, if its language list is still empty). Then switch with the globe key. The Flatpak needs no `swipe-keyboard enable`.
 - **No next-word suggestions?** Pick a supported language, type a word with this keyboard, then press Space. Password fields offer none.
 - **Only one app misbehaves?** Try another KDE Wayland app; support varies.
 

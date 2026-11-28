@@ -44,10 +44,22 @@ class LanguageAdviceTests(unittest.TestCase):
             with self.subTest(rc=rc, lang=lang):
                 self.assertIsNone(setup.language_advice(self.env(rc, LANG=lang))[1])
 
-    def test_system_locale_follows_qt_order_lc_all_then_lc_numeric_then_lang(self):
-        self.assertEqual(setup.system_locale_name({'LC_ALL': 'pl_PL.UTF-8', 'LC_NUMERIC': 'de_DE', 'LANG': 'en_US'}), 'pl_PL')
-        self.assertEqual(setup.system_locale_name({'LC_NUMERIC': 'de_DE', 'LANG': 'en_US', 'LC_MESSAGES': 'it_IT'}), 'de_DE')
-        self.assertEqual(setup.system_locale_name({}), 'en_US')
+    def test_system_locale_follows_qt_order_and_language_variable(self):
+        name = setup.system_locale_name
+        self.assertEqual(name({'LC_ALL': 'pl_PL.UTF-8', 'LC_MESSAGES': 'de_DE', 'LANG': 'en_US'}), 'pl_PL')
+        self.assertEqual(name({'LC_MESSAGES': 'de_DE', 'LANG': 'en_US', 'LC_NUMERIC': 'it_IT'}), 'de_DE')
+        self.assertEqual(name({'LC_NUMERIC': 'it_IT'}), 'en_US')
+        self.assertEqual(name({}), 'en_US')
+        self.assertEqual(name({'LANG': 'en_US.UTF-8', 'LANGUAGE': 'it'}), 'it')
+        self.assertEqual(name({'LANG': 'C', 'LANGUAGE': 'it'}), 'en_US')
+        self.assertEqual(name({'LANG': 'en_US', 'LANGUAGE': 'pl:en'}), 'pl')
+        self.assertEqual(name({'LANG': 'en_US', 'LANGUAGE': 'en_GB'}), 'en_GB')
+        self.assertEqual(name({'LANG': 'en_US', 'LANGUAGE': 'en'}), 'en_US')
+
+    def test_display_language_italian_with_us_region_cannot_swipe(self):
+        summary, advice = setup.language_advice(self.env(LANG='en_US.UTF-8', LANGUAGE='it'))
+        self.assertIn('it (swipe not available)', summary)
+        self.assertIsNotNone(advice)
 
     def test_other_groups_and_empty_lists_are_ignored(self):
         env = self.env('[Other]\nenabledLocales=it_IT\n[General]\nenabledLocales=\n', LANG='fr_FR.UTF-8')

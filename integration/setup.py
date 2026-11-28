@@ -151,15 +151,28 @@ def locale_can_swipe(name):
 def system_locale_name(env):
     """The language Plasma Keyboard falls back to: Qt.locale().name, i.e. QLocale::system() on Linux.
 
-    WHY this order: Qt's Unix fallback reads LC_ALL, then LC_NUMERIC, then LANG (not LC_MESSAGES and not LANGUAGE) and
-    treats nothing/"C"/"POSIX" as C, which plasma-keyboard maps to en_US. KDE sets LANG from plasma-localerc at login,
-    so the session environment this command runs in is what the keyboard saw."""
-    for key in ('LC_ALL', 'LC_NUMERIC', 'LANG'):
-        value = (env.get(key) or '').strip()
-        if value:
-            name = re.split(r'[.@]', value, maxsplit=1)[0]
-            return 'en_US' if name.upper() in ('C', 'POSIX') else name.replace('-', '_')
-    return 'en_US'
+    WHY this order (Qt's QSystemLocale::fallbackLocale): lang = LC_ALL, else LC_MESSAGES, else LANG (first non-empty).
+    Empty/"C"/"POSIX" stays C, which plasma-keyboard maps to en_US. Otherwise the FIRST entry of LANGUAGE wins when it
+    contradicts lang (another language, or another territory): KDE puts the display language in LANGUAGE and the
+    region in LANG, so region en_US + display language Italian gives an Italian keyboard. LC_NUMERIC is not used.
+    The session environment this command runs in is what the keyboard saw."""
+    def clean(value):
+        return re.split(r'[.@]', value.strip(), maxsplit=1)[0].replace('-', '_')
+
+    lang = ''
+    for key in ('LC_ALL', 'LC_MESSAGES', 'LANG'):
+        lang = clean(env.get(key) or '')
+        if lang:
+            break
+    if lang.upper() in ('', 'C', 'POSIX'):
+        return 'en_US'
+    first = clean((env.get('LANGUAGE') or '').split(':')[0])
+    if first and first.upper() not in ('C', 'POSIX'):
+        lang_parts, first_parts = lang.split('_'), first.split('_')
+        if (first_parts[0].lower() != lang_parts[0].lower() or
+                (len(first_parts) > 1 and first_parts[1:] != lang_parts[1:])):
+            return first
+    return lang
 
 
 def keyboard_locales(env):
@@ -853,7 +866,11 @@ def main():
             for label, value in report.items():
                 print(f'{label}: {value}')
         # WHY advice is printed, never turned into a failure: an unsupported language is not an incompatibility.
-        summary, advice = language_advice(controller.env)
+        try:
+            summary, advice = language_advice(controller.env)
+        except Exception:   # noqa: BLE001
+            # WHY: advice is a courtesy; enable has already succeeded and must never be reported as failed because of it.
+            summary, advice = 'Keyboard languages: could not be read.', None
         if args.action == 'check':
             print(summary)
             if advice:

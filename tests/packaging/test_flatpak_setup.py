@@ -6,6 +6,7 @@
 import contextlib
 import importlib.util
 import io
+import subprocess
 from pathlib import Path
 import unittest
 from unittest import mock
@@ -55,6 +56,19 @@ class FlatpakSetup(unittest.TestCase):
         _, text = self.run_guide('', interactive=False)
         self.assertIn('interactive terminal', text)
         self.assertNotIn('Next steps:', text)
+
+    def test_swipe_keyboard_command_only_explains(self):
+        # WHY (issue #27): people guess `swipe-keyboard enable` for the Flatpak; it must answer plainly and exit non-zero for
+        # enable/disable, and be installed after the native command is removed.
+        script = ROOT/'packaging/flatpak/swipe-keyboard-guide.sh'
+        build = (ROOT/'packaging/flatpak/build-swipe.sh').read_text()
+        self.assertLess(build.index('rm /app/bin/swipe-keyboard'), build.index('packaging/flatpak/swipe-keyboard-guide.sh /app/bin/swipe-keyboard'))
+        for argument, code in (('enable', 2), ('disable', 2), ('check', 0)):
+            done = subprocess.run(['sh', str(script), argument], capture_output=True, text=True)
+            self.assertEqual(done.returncode, code, argument)
+            self.assertIn('OpenSwipe (Flatpak)', done.stdout)
+            self.assertIn('flatpak run --command=kcmshell6 org.itsdestin.SwipeKeyboard kcm_plasmakeyboard', done.stdout)
+        self.assertEqual(subprocess.run(['sh', str(script)], capture_output=True).returncode, 0)
 
     def test_guide_is_installed_without_extra_permissions(self):
         build = (ROOT/'packaging/flatpak/build-swipe.sh').read_text()

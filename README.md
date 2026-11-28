@@ -53,7 +53,7 @@ KDE editions of Bazzite only; its GNOME editions are not supported.
    It shows everything it will change, then asks **Also swipe in Gaming Mode? [Y/n]**. Press **Enter** for yes. On a
    Steam Deck it asks for the administrator password once, to keep other devices on your network away from Steam's
    developer switch (never set one? run `passwd` first). Bazzite already keeps them away, so it asks for nothing.
-3. Open **System Settings → Keyboard → Virtual Keyboard**, select **OpenSwipe** and apply (not listed? log out and back
+3. Open **System Settings → Keyboard → Virtual Keyboard**, select **OpenSwipe (Flatpak)** and apply (not listed? log out and back
    into Desktop Mode). Restart Steam once. Then touch any text field, in either mode, and swipe.
 
 Gaming Mode uses a hidden Steam developer switch that Valve hasn't approved and could break ([details](docs/steam-deck.md)). It is new: [tell us if anything looks wrong](https://github.com/itsdestin/openswipe/issues). Do not unlock SteamOS or install the regular packages on a Deck.
@@ -61,7 +61,7 @@ Gaming Mode uses a hidden Steam developer switch that Valve hasn't approved and 
 **Languages:** run this, enable yours, then switch with the globe key:
 
 ```sh
-flatpak run --user --command=kcmshell6 org.itsdestin.SwipeKeyboard kcm_plasmakeyboard
+flatpak run --command=kcmshell6 org.itsdestin.SwipeKeyboard kcm_plasmakeyboard
 ```
 
 **Updates off:** `bash install.sh --no-auto-update` (`--auto-update` turns them back on). **Gaming Mode on or off:** run `bash install.sh` again.
@@ -179,6 +179,7 @@ Then touch a text field. Trouble removing? See the [recovery guide](docs/install
 ## Help
 
 - **Keyboard not showing?** Touch the field rather than clicking it. With a regular package, run `swipe-keyboard check`.
+- **Swiping types only one letter?** Swiping works in English, Spanish, French and German, and the keyboard's language is one of the others. Add English: regular package, **System Settings → Keyboard → On-Screen Keyboard**; Flatpak, `flatpak run --command=kcmshell6 org.itsdestin.SwipeKeyboard kcm_plasmakeyboard` (a new Flatpak install adds English for you). Then switch with the globe key. The Flatpak needs no `swipe-keyboard enable`.
 - **No next-word suggestions?** Pick a supported language, type a word with this keyboard, then press Space. Password fields offer none.
 - **Only one app misbehaves?** Try another KDE Wayland app; support varies.
 

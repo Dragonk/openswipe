@@ -17,6 +17,13 @@ class WorkflowTests(unittest.TestCase):
         self.jobs = dict(re.findall(r'^  ([a-z][a-z0-9-]*):\n(.*?)(?=^  [a-z][a-z0-9-]*:|\Z)',
                                     self.workflow.split('jobs:\n', 1)[1], re.M | re.S))
 
+    def test_both_flatpak_bundles_name_flathub_as_their_runtime_source(self):
+        # WHY (issue #27): a bare .flatpak file without this pointer fails on a computer that has no Flathub.
+        builds = [l for l in self.workflow.splitlines() if 'flatpak build-bundle' in l]
+        self.assertEqual(len(builds), 2)
+        for line in builds:
+            self.assertIn('--runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo', line)
+
     def test_download_guide_includes_every_required_installer_and_version(self):
         import json
         contract = json.loads((ROOT/'packaging/release-targets.json').read_text())

@@ -794,7 +794,7 @@ if [ "$CHOICE" = desktop ]; then
         if [ "$GAMING_SYSTEM" = 1 ]; then
             echo "Done. The Desktop Mode keyboard is installed. To add Gaming Mode later, run this installer again and answer yes."
         else
-            echo "Done. OpenSwipe is installed. To use it: System Settings > Keyboard > Virtual Keyboard, choose OpenSwipe, Apply."
+            echo "Done. OpenSwipe is installed. To use it: System Settings > Keyboard > Virtual Keyboard, choose OpenSwipe (Flatpak), Apply."
             # WHY: System Settings only lists Flatpak apps after a login that knows Flatpak's folder (first Flatpak on this computer)
             case ":${XDG_DATA_DIRS:-}:" in
                 *":$DATA_HOME/flatpak/exports/share:"*|*":$DATA_HOME/flatpak/exports/share/:"*) ;;

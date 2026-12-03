@@ -28,6 +28,7 @@ SUPPORTED = (
     'org.kde.plasma.keyboard.fr_FR',
     'org.kde.plasma.keyboard.fr_CA',
     'org.kde.plasma.keyboard.de_DE',
+    'org.kde.plasma.keyboard.pl_PL',
 )
 PACKAGE_DIR = Path('plasma/keyboard/keyboardpackages')
 MARKER = 'X-SwipeKeyboard'

@@ -138,8 +138,8 @@ def atomic_json(path, value):
 # WHY (issue #27): swiping only works in English, Spanish, French and German. A person whose keyboard is set to another
 # language (e.g. Italian) got a keyboard where a swipe silently typed one stray letter, and "check" said all was well.
 # These helpers only READ the keyboard's own settings file and the environment to say so in plain words; they never write.
-SWIPE_LANGUAGES = ('en', 'es', 'fr', 'de')
-SWIPE_LANGUAGE_NAMES = 'English, Spanish, French and German'
+SWIPE_LANGUAGES = ('en', 'es', 'fr', 'de', 'pl')
+SWIPE_LANGUAGE_NAMES = 'English, Spanish, French, German and Polish'
 
 
 def locale_can_swipe(name):

@@ -525,7 +525,7 @@ private Q_SLOTS:
         // answer anywhere. A supported language whose pack is MISSING must not count as "one tap away".
         const auto yes = [](const QString &) { return true; };
         const QString globe = swipekb::unsupportedLanguageNote({QStringLiteral("it_IT"), QStringLiteral("de_DE")}, yes, false);
-        QVERIFY2(globe.startsWith(QStringLiteral("Swipe works in English, Spanish, French and German.")), qPrintable(globe));
+        QVERIFY2(globe.startsWith(QStringLiteral("Swipe works in English, Spanish, French, German and Polish.")), qPrintable(globe));
         QVERIFY(globe.contains(QStringLiteral("Tap ")) && !globe.contains(QStringLiteral("System Settings")));
         QTemporaryDir emptyDir;
         const QByteArray oldModel = qgetenv("SWIPEKB_MODEL_DATA"), oldPacks = qgetenv("SWIPEKB_LANGUAGE_PACKS"), oldFp = qgetenv("FLATPAK_ID");

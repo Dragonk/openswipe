@@ -72,7 +72,7 @@ def check_multilingual_context_assets(base, lock):
     for key in ('odcTerms', 'notice'):
         entry = shared[key]
         assert hashlib.sha256((packs/entry['path']).read_bytes()).hexdigest() == entry['sha256'], f'Corrupt {entry["path"]}'
-    for language in ('en', 'es', 'fr', 'de'):
+    for language in ('en', 'es', 'fr', 'de', 'pl'):
         pin = models.get(language)
         assert isinstance(pin, dict), f'Missing {language} model pin'
         for name, hash_key, size_key in ((f'{language}.ngram', 'modelSha256', 'modelBytes'),

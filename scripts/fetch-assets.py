@@ -140,7 +140,7 @@ def prepare_language_packs(assets):
     spec = importlib.util.spec_from_file_location('language_pack', ROOT/'scripts/dict/language_pack.py')
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    for language in ('es', 'fr', 'de'):
+    for language in ('es', 'fr', 'de', 'pl'):
         size = module.generate(language, assets, assets/'language-packs')
         print(f'{language}: {size} dictionary bytes; quality not native-reviewed')
     # WHY after the three packs: English next-word files and the shared swipe model live beside them, so one folder

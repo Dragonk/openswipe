@@ -723,7 +723,7 @@ class TestNoNetwork(DaemonCase):
 # ---- Milestone M7: multilingual ---------------------------------------------------------------------------------
 
 # Steam's layout id for each (language, physical keys) the plugin's profiles use.
-STEAM_ID = {("en", "qwerty"): "qwerty", ("es", "qwerty"): "spanish", ("fr", "azerty"): "french", ("de", "qwertz"): "german"}
+STEAM_ID = {("en", "qwerty"): "qwerty", ("es", "qwerty"): "spanish", ("fr", "azerty"): "french", ("de", "qwertz"): "german", ("pl", "qwerty"): "polish"}
 
 
 def dataset_cases():

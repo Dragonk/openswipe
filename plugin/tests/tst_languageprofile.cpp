@@ -54,7 +54,7 @@ private slots:
     }
     // ---- texting abbreviations and slang (packaging/texting-words) ----
     void textingListsLoadForEveryLanguage() {
-        for (const auto &[language, minimum] : std::initializer_list<std::pair<const char *, size_t>>{{"en", 90}, {"es", 45}, {"fr", 45}, {"de", 40}}) {
+        for (const auto &[language, minimum] : std::initializer_list<std::pair<const char *, size_t>>{{"en", 90}, {"es", 45}, {"fr", 45}, {"de", 40}, {"pl", 45}}) {
             const auto words = textingWords(language);
             QVERIFY2(words.size() >= minimum, language);
             QSet<QString> seen;

@@ -32,6 +32,7 @@ ALPHABETS = {
     'es': 'abcdefghijklmnopqrstuvwxyzáéíóúüñ',
     'fr': 'abcdefghijklmnopqrstuvwxyzàâéèêëîïôùûüÿçœæ',
     'de': 'abcdefghijklmnopqrstuvwxyzäöüß',
+    'pl': 'abcdefghijklmnopqrstuvwxyząćęłńóśźż',
 }
 
 

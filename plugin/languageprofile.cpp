@@ -56,7 +56,7 @@ bool runningInOpenSwipeFlatpak()
 }
 QString unsupportedLanguageNote(const QStringList &enabledLocales, const std::function<bool(const QString &)> &canSwipe, bool flatpak)
 {
-    // WHY the same four languages as resolveProfile(): this sentence must name what actually swipes.
+    // WHY the same five languages as resolveProfile(): this sentence must name what actually swipes.
     static const QStringList supported{"en","es","fr","de","pl"};
     bool switchable=false;
     for (const auto &l:enabledLocales) {
@@ -140,7 +140,7 @@ static QJsonObject readObject(const QString &path)
     return QJsonDocument::fromJson(file.readAll()).object();
 }
 static bool contains(const QJsonValue &v, const QString &value) { return v.toArray().contains(value); }
-// WHY one checker for every language: English (no manifest) and es/fr/de (manifest) must accept exactly the same
+// WHY one checker for every language: English (no manifest) and es/fr/de/pl (manifest) must accept exactly the same
 // next-word files. Everything is judged against the repository lock, never against what a manifest claims:
 // the n-gram + word list, the credit file and all licence/notice texts that must travel with them.
 struct ContextFiles { QString model, vocab, nwp; };

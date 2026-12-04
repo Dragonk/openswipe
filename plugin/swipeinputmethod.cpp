@@ -1511,6 +1511,18 @@ QVariantMap SwipeInputMethod::diagnostics() const
     context.model=m_predictionModelState;
     const auto profile=m_profiles.snapshot();
     auto out=swipekb::profileDiagnostics(profile);
+    // TEMP DIAG (test build): the raw bridge's verdict, needed to tell "the application forbade completion" from
+    // "the guess bar is missing". Metadata only: hint bits, a purpose number and two flags, never text or words.
+    out.insert(QStringLiteral("policySource"), policy.source==PredictionPolicySource::RawBridge ? QStringLiteral("raw-bridge")
+        : policy.source==PredictionPolicySource::OwnedHistory ? QStringLiteral("owned-history") : QStringLiteral("unavailable"));
+    out.insert(QStringLiteral("contentTypeReceived"), policy.contentTypeReceived);
+    out.insert(QStringLiteral("completionAllowed"), policy.completionAllowed);
+    out.insert(QStringLiteral("purpose"), policy.purpose);
+    if (m_policySource) {
+        const auto rawPolicy = m_policySource->property("swipePredictionPolicy");
+        if (rawPolicy.metaType() == QMetaType::fromType<QVariantMap>())
+            out.insert(QStringLiteral("rawHints"), rawPolicy.toMap().value(QStringLiteral("rawHints")));
+    }
     const auto prediction=swipekb::predictionDiagnostics(profile,context);
     for (auto it=prediction.begin();it!=prediction.end();++it) out.insert(it.key(),it.value());
     out.insert(QStringLiteral("scope"),QStringLiteral("runtime"));

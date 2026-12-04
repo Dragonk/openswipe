@@ -170,11 +170,19 @@ Item {
     Connections {
         target: InputContext
         function onInputItemChanged() { root.cancelGesture() }
-        function onInputMethodHintsChanged() { root.cancelGesture() }
+        function onInputMethodHintsChanged() {
+            root.cancelGesture()
+            root.diagnoseField("hints-changed")   // TEMP DIAG
+            root.diagnosePredictionPolicy("hints-changed")   // TEMP DIAG
+        }
     }
     Connections {
         target: InputContext.inputEngine
-        function onInputMethodChanged() { root.cancelGesture(); root.syncProfile() }
+        function onInputMethodChanged() {
+            root.cancelGesture()
+            root.syncProfile()
+            root.diagnosePredictionPolicy("input-method-changed")   // TEMP DIAG
+        }
         function onInputMethodReset() { root.cancelGesture() }
     }
     // WHY immediate cancellation: the existing points are in the old key coordinate system.
@@ -211,6 +219,13 @@ Item {
         root.syncProfile()
         Qt.callLater(root.installPredictionCaptures)
         root.installSymbolReturn()
+        // TEMP DIAG (test build): say whether the guess bar was found and what Qt will do with it. Read with
+        // `journalctl --user -b | grep -i swipekb`; remove once the bar is confirmed on the SteamOS Flatpak.
+        console.info("swipekb: diag layer-start candidateView=" + !!root.candidateView
+                     + " alwaysVisible=" + VirtualKeyboardSettings.wordCandidateList.alwaysVisible
+                     + " im=" + root.describeInputMethod())
+        root.diagnoseField("layer-start")
+        root.diagnosePredictionPolicy("layer-start")
     }
 
     // WHY (owner decision, 0.3.1): after one punctuation/symbol on the "&123" page, return to letters
@@ -255,6 +270,26 @@ Item {
     // Qt's guess bar (Keyboard.qml's ListView "wordCandidateView"), found once, or null.
     property ListView candidateView: null
 
+    // TEMP DIAG: one line on the raw Wayland policy the backend bridge reports. This is what separates "the
+    // application said no completion" (Edge/Chromium with autocomplete off) from "the bar itself is missing".
+    function diagnosePredictionPolicy(event) {
+        var im = InputContext.inputEngine ? InputContext.inputEngine.inputMethod : null
+        var d = im && im.diagnostics !== undefined ? im.diagnostics : null
+        if (!d) {
+            console.info("swipekb: policy " + event + " unavailable")
+            return
+        }
+        console.info("swipekb: policy " + event
+                     + " source=" + d.policySource
+                     + " rawHints=" + d.rawHints
+                     + " purpose=" + d.purpose
+                     + " contentTypeReceived=" + d.contentTypeReceived
+                     + " completionAllowed=" + d.completionAllowed
+                     + " fieldAllowed=" + d.fieldAllowed
+                     + " policyKnown=" + d.policyKnown
+                     + " qtHints=" + root.describeHints())
+    }
+
     // Finds the guess bar under the Keyboard root by its objectName. WHY search (not a fixed path): it is a
     // direct child in Qt 6.12, but a search a few levels deep survives Qt moving it into a wrapper item.
     function findCandidateView() {
@@ -272,6 +307,59 @@ Item {
             return null
         }
         return walk(root.keyboardItem(), 0)
+    }
+
+    // TEMP DIAG (test build): the owner's report says no suggestion bar appears on SteamOS. The field matters:
+    // Qt applications mark a search box with Qt.ImhNoPredictiveText, and Qt then deliberately shows no candidates,
+    // so a missing bar there is normal. These helpers make that visible in `journalctl --user`.
+    readonly property var hintFlags: [
+        [Qt.ImhPreferNumbers, "ImhPreferNumbers"],
+        [Qt.ImhDigitsOnly, "ImhDigitsOnly"],
+        [Qt.ImhFormattedNumbersOnly, "ImhFormattedNumbersOnly"],
+        [Qt.ImhDialableCharactersOnly, "ImhDialableCharactersOnly"],
+        [Qt.ImhEmailCharactersOnly, "ImhEmailCharactersOnly"],
+        [Qt.ImhUrlCharactersOnly, "ImhUrlCharactersOnly"],
+        [Qt.ImhNoPredictiveText, "ImhNoPredictiveText"],
+        [Qt.ImhNoAutoUppercase, "ImhNoAutoUppercase"],
+        [Qt.ImhMultiLine, "ImhMultiLine"],
+        [Qt.ImhSensitiveData, "ImhSensitiveData"],
+        [Qt.ImhHiddenText, "ImhHiddenText"],
+        [Qt.ImhPreferUppercase, "ImhPreferUppercase"],
+        [Qt.ImhPreferLowercase, "ImhPreferLowercase"]
+    ]
+
+    // TEMP DIAG: numeric hints plus their names; ImhNoPredictiveText marks a search/no-prediction field.
+    function describeHints() {
+        var hints = InputContext.inputMethodHints
+        var names = []
+        for (var i = 0; i < root.hintFlags.length; ++i)
+            if (hints & root.hintFlags[i][0])
+                names.push(root.hintFlags[i][1])
+        return "0x" + hints.toString(16) + "[" + names.join(",") + "]"
+    }
+
+    // TEMP DIAG: class name (and objectName) of the input method actually in charge.
+    function describeInputMethod() {
+        var im = InputContext.inputEngine ? InputContext.inputEngine.inputMethod : null
+        if (!im)
+            return "none"
+        var text = String(im)
+        if (im.objectName)
+            text += "/" + im.objectName
+        return text
+    }
+
+    // TEMP DIAG: one line per interesting event: the current field's hints, whether it is a search field, the input
+    // method, and what the guess bar currently holds. A bar with count>0 but visible=false is a layout problem; a
+    // bar with count=0 in a search box is expected.
+    function diagnoseField(event) {
+        var bar = root.candidateView
+        console.info("swipekb: diag " + event
+                     + " hints=" + root.describeHints()
+                     + " searchField=" + !!(InputContext.inputMethodHints & Qt.ImhNoPredictiveText)
+                     + " im=" + root.describeInputMethod()
+                     + " candidates=" + (bar ? bar.count : -1)
+                     + " barVisible=" + (bar ? bar.visible : false))
     }
 
     // Centers the guesses in the guess bar (the owner's request; Qt puts them at the left edge).
@@ -365,7 +453,16 @@ Item {
     }
     Connections {
         target: root.candidateView
-        function onCountChanged() { Qt.callLater(root.installPredictionCaptures) }
+        function onCountChanged() {
+            // TEMP DIAG (test build): the bar can exist yet be off-screen or hidden, so log its geometry too.
+            if (root.candidateView)
+                console.info("swipekb: diag candidates count=" + root.candidateView.count
+                             + " height=" + root.candidateView.height
+                             + " y=" + root.candidateView.y
+                             + " visible=" + root.candidateView.visible
+                             + " alwaysVisible=" + VirtualKeyboardSettings.wordCandidateList.alwaysVisible)
+            Qt.callLater(root.installPredictionCaptures)
+        }
     }
     Connections {
         target: root.candidateView ? root.candidateView.contentItem : null
@@ -822,6 +919,10 @@ Item {
         target: root.touchArea
 
         function onPressed(touchPoints) {
+            // TEMP DIAG (test build): every tap and swipe start, so the log separates a search box from a normal
+            // field even when nothing is typed. Read with `journalctl --user -b | grep -i swipekb`.
+            if (touchPoints.length > 0)
+                root.diagnoseField("press")
             // WHY any new press clears the note and a second finger abandons the watch: the note is only for the
             // moment right after a swipe.
             root.hideLanguageNote()
@@ -949,6 +1050,9 @@ Item {
                 root.points.push({ x: tp.x, y: tp.y, t: Date.now() - root.startTime })
                 // WHY origin, not whichever method is now active: resets must revoke the held path.
                 root.originMethod.finishSwipe(root.points, root.originKeys, root.originGeneration)
+                // TEMP DIAG: a swipe fills the guess bar independently of the application's completion veto, so
+                // this line separates "no suggestions while typing" from "no bar at all".
+                Qt.callLater(function() { root.diagnoseField("after-swipe"); root.diagnosePredictionPolicy("after-swipe") })
             }
             root.stop()
         }

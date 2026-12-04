@@ -141,7 +141,7 @@ private slots:
     void onlyLatinScriptLanguagesEarnTheUnsupportedLanguageReason() {
         // Issue #27 review: the swipe note's reason must never fire for another alphabet, even with a "qwerty" layout id.
         QTemporaryDir dir;
-        for (const auto &l : {"it_IT", "pl", "pt-BR", "nl", "tr_TR", "sv"}) {
+        for (const auto &l : {"it_IT", "ca_ES", "pt-BR", "nl", "tr_TR", "sv"}) {
             QVERIFY2(isLatinScriptLanguage(l), l);
             QCOMPARE(resolveProfile(l,"qwerty","Latin",dir.path()).unavailableReason, QString(UnsupportedLanguageReason));
         }

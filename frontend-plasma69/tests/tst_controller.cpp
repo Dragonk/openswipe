@@ -575,8 +575,8 @@ private Q_SLOTS:
             QVERIFY2(m_controller->languageNote({QStringLiteral("org.kde.plasma.keyboard.fr/mobile-azerty")}).isEmpty(), locale);
         }
         // ...while a Latin one under the same kind of id does.
-        m_controller->setLayout(QStringLiteral("org.kde.plasma.keyboard.pl_PL/mobile-qwerty"));
-        m_editor->m_locale = QStringLiteral("pl_PL");
+        m_controller->setLayout(QStringLiteral("org.kde.plasma.keyboard.it_IT/mobile-qwerty"));
+        m_editor->m_locale = QStringLiteral("it_IT");
         Q_EMIT m_editor->localeChanged();
         QVERIFY(m_controller->languageNoteApplicable());
         // A supported language is never "unsupported".

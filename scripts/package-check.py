@@ -155,7 +155,7 @@ def check(root):
     # Plasma 6.9's front end (frontend-plasma69) and its package generator.
     required += ['integration/plasma69.py', 'qml/SwipeKeyboard69/qmldir', 'qml/SwipeKeyboard69/libswipekeyboard69.so',
                  'qml/SwipeKeyboard69/libswipekeyboard69plugin.so']
-    required += [f'language-packs/{language}.json' for language in ('es', 'fr', 'de')]
+    required += [f'language-packs/{language}.json' for language in ('es', 'fr', 'de', 'pl')]
     for name in required:
         assert (base/name).is_file() and (base/name).stat().st_size, f'Missing/empty {name}'
     # Automatic updates (plan 2026-10-23): updater, key, the timer and the packaged link that switches it on.

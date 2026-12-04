@@ -57,7 +57,7 @@ def fetch(asset, target):
         time.sleep(2 ** attempt)
 
 def language_file_assets(lock):
-    """The pinned next-word files (en/es/fr/de) and their credit/licence texts, from the public release.
+    """The pinned next-word files (en/es/fr/de/pl) and their credit/licence texts, from the public releases.
 
     WHY from the release rather than the repository: the n-gram files are 100+ MB, too big to commit;
     they are published once (tag in the lock) and every build re-verifies them by SHA-256.
@@ -69,7 +69,7 @@ def language_file_assets(lock):
         for name, key in ((f'{language}.ngram', 'modelSha256'), (f'{language}.vocab.tsv', 'vocabSha256'),
                           (f'{language}-CONTRIBUTORS.txt', 'contributorsSha256')):
             assets.append({'path': name, 'url': base + name, 'sha256': pin[key]})
-    # The swipe dictionaries (es/fr/de, and English's dict/en_swipe.combined) are counted from the same text as
+    # The swipe dictionaries (es/fr/de/pl, and English's dict/en_swipe.combined) are counted from the same text as
     # the n-gram files and ship in the same release.
     for pin in lock['language_dictionaries'].values():
         assets.append({'path': pin['path'], 'url': base + pin['path'], 'sha256': pin['sha256']})

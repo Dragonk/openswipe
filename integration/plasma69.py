@@ -20,7 +20,7 @@ import re
 import shutil
 import tempfile
 
-# KDE package ids of the languages the engine supports (English, Spanish, French, German), in every region KDE ships.
+# KDE package ids of the languages the engine supports (English, Spanish, French, German, Polish), in every region KDE ships.
 SUPPORTED = (
     'org.kde.plasma.keyboard.en',
     'org.kde.plasma.keyboard.es_ES',

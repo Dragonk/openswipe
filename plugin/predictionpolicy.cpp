@@ -4,6 +4,7 @@
 
 #include "predictionpolicy.h"
 #include <QVariant>
+#include <QtGlobal>
 
 PredictionPolicy readPredictionPolicy(const QObject *source, bool nativeStock, quint64 localEpoch)
 {
@@ -34,7 +35,20 @@ PredictionPolicy readPredictionPolicy(const QObject *source, bool nativeStock, q
         if (map.value(key).metaType() != QMetaType::fromType<int>()) return unavailable;
     for (const auto *key : {"contextId", "revision"})
         if (map.value(key).metaType() != QMetaType::fromType<qulonglong>()) return unavailable;
-    return {map.value("version").toInt(), map.value("contextId").toULongLong(), map.value("revision").toULongLong(),
+    PredictionPolicy policy{map.value("version").toInt(), map.value("contextId").toULongLong(), map.value("revision").toULongLong(),
         map.value("contentTypeReceived").toBool(), map.value("purpose").toInt(),
         map.value("completionAllowed").toBool(), map.value("syntheticNoPredictiveText").toBool()};
+    // TEMP (test build, owner request): Chromium/Edge only reports the raw COMPLETION content hint when the page
+    // allows autocomplete, so many web fields show no suggestions. SWIPEKB_IGNORE_COMPLETION_VETO=1 opts in, for a
+    // test build only, to treating a missing COMPLETION bit as permission. It lifts nothing else: the field must
+    // have a live context with a received content type, HIDDEN_TEXT/SENSITIVE_DATA (0xc0) stay a veto, and the
+    // caller still applies every Qt deny hint (digits, URL, e-mail, hidden, sensitive, password). Default is off.
+    if (!policy.completionAllowed && qEnvironmentVariable("SWIPEKB_IGNORE_COMPLETION_VETO") == QStringLiteral("1")
+        && policy.contextId != 0 && policy.contentTypeReceived) {
+        const auto raw = map.value("rawHints");
+        if (raw.metaType().id() == QMetaType::UInt || raw.metaType().id() == QMetaType::Int)
+            if (!(raw.toUInt() & 0xc0))
+                policy.completionAllowed = true;
+    }
+    return policy;
 }

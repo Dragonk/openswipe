@@ -26,6 +26,32 @@ private slots:
         QVERIFY(!readPredictionPolicy(&bridge).completionAllowed);
         bridge.data.remove("purpose"); QVERIFY(!readPredictionPolicy(&bridge).completionAllowed);
     }
+
+    // TEMP (test build): the opt-in override only lifts a missing COMPLETION hint and must keep every safety veto.
+    void completionVetoOverrideIsOptInAndKeepsTheSensitiveVeto()
+    {
+        PolicyObject bridge;
+        bridge.data = {{"version",1},{"contextId",quint64(4)},{"revision",quint64(7)},
+            {"contentTypeReceived",true},{"purpose",0},{"rawHints",uint(0)},
+            {"completionAllowed",false},{"syntheticNoPredictiveText",true}};
+        qunsetenv("SWIPEKB_IGNORE_COMPLETION_VETO");
+        QVERIFY(!readPredictionPolicy(&bridge).completionAllowed);
+
+        qputenv("SWIPEKB_IGNORE_COMPLETION_VETO", "1");
+        QVERIFY(readPredictionPolicy(&bridge).completionAllowed);
+
+        bridge.data["rawHints"] = uint(0x40);   // HIDDEN_TEXT stays a veto
+        QVERIFY(!readPredictionPolicy(&bridge).completionAllowed);
+        bridge.data["rawHints"] = uint(0x80);   // SENSITIVE_DATA stays a veto
+        QVERIFY(!readPredictionPolicy(&bridge).completionAllowed);
+        bridge.data["rawHints"] = uint(0x2);    // spellcheck only: no hidden/sensitive bit
+        QVERIFY(readPredictionPolicy(&bridge).completionAllowed);
+
+        bridge.data["contentTypeReceived"] = false;
+        QVERIFY(!readPredictionPolicy(&bridge).completionAllowed);
+
+        qunsetenv("SWIPEKB_IGNORE_COMPLETION_VETO");
+    }
 };
 QTEST_GUILESS_MAIN(PredictionPolicyTest)
 #include "tst_predictionpolicy.moc"

@@ -102,6 +102,8 @@ class FlatpakContractTests(unittest.TestCase):
                     self.assertEqual(module['name'], 'plasma-keyboard')
                     self.assertIn((source['type'], source['path']), {
                         ('patch', '../../scripts/patches/plasma-prediction-policy.patch'),
+                        ('patch', '../../scripts/patches/plasma-keyboard-side-background.patch'),
+                        ('patch', '../../scripts/patches/plasma-keyboard-keyboard-height.patch'),
                         ('file', '../../scripts/patches/backendpredictionpolicy.h')})
                     self.assertTrue((BUNDLE / source['path']).is_file())
                     self.assertNotIn('url', source)

@@ -50,6 +50,12 @@
         "type": "patch",
         "path": "../../scripts/patches/plasma-prediction-policy.patch"
       }, {
+        "type": "patch",
+        "path": "../../scripts/patches/plasma-keyboard-side-background.patch"
+      }, {
+        "type": "patch",
+        "path": "../../scripts/patches/plasma-keyboard-keyboard-height.patch"
+      }, {
         "type": "file",
         "path": "../../scripts/patches/backendpredictionpolicy.h",
         "dest": "src"

@@ -1,0 +1,28 @@
+--- a/src/qml/main.qml
++++ b/src/qml/main.qml
+@@ -60,6 +60,25 @@ InputPanelWindow {
+ 
+     interactiveRegion: Qt.rect(panelWrapper.x, panelWrapper.y, panelWrapper.width, panelWrapper.height)
+ 
++    // WHY (Flatpak/SteamOS, owner request): when the panel does not fill the screen width the window is
++    // transparent, so the application showed through beside the keys. This strip paints those side gaps in the
++    // keyboard's own background colour, so the whole bottom edge reads as one tray. It is deliberately kept out
++    // of interactiveRegion (which still follows panelWrapper), so touches beside the keys reach the application
++    // underneath, and it is drawn before the panel (and with a lower z) so the panel's rounded top corners and
++    // its shadow keep their shape. The height matches the panel without extending it.
++    Rectangle {
++        id: sideBackground
++
++        // Mirror the panel's own geometry: full width, bottom-aligned, same height.
++        x: 0
++        y: root.height - height
++        width: root.width
++        height: panelWrapper.height
++        z: -1
++        color: PlasmaKeyboard.BreezeConstants.keyboardBackgroundColor
++        visible: !panelWrapper.isFullScreenWidth
++    }
++
+     Kirigami.ShadowedRectangle {
+         id: panelWrapper
+ 

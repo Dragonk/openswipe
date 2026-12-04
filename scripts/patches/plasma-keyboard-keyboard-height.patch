@@ -1,0 +1,144 @@
+--- a/kcm/plasmakeyboardkcm.cpp
++++ b/kcm/plasmakeyboardkcm.cpp
+@@ -161,6 +161,23 @@ void PlasmaKeyboardKcm::setDiacriticsHoldThresholdMs(int thresholdMs)
+     setNeedsSave(true);
+ }
+ 
++int PlasmaKeyboardKcm::keyboardHeightPercent() const
++{
++    return m_keyboardHeightPercent;
++}
++
++void PlasmaKeyboardKcm::setKeyboardHeightPercent(int percent)
++{
++    if (percent == m_keyboardHeightPercent) {
++        return;
++    }
++
++    m_keyboardHeightPercent = percent;
++    Q_EMIT keyboardHeightPercentChanged();
++
++    setNeedsSave(true);
++}
++
+ bool PlasmaKeyboardKcm::isSaveNeeded() const
+ {
+     return m_saveNeeded;
+@@ -177,6 +194,7 @@ void PlasmaKeyboardKcm::load()
+     setAutoCapitalizationEnabled(PlasmaKeyboardSettings::self()->autoCapitalizationEnabled());
+     setDiacriticsPopupEnabled(PlasmaKeyboardSettings::self()->diacriticsPopupEnabled());
+     setDiacriticsHoldThresholdMs(PlasmaKeyboardSettings::self()->diacriticsHoldThresholdMs());
++    setKeyboardHeightPercent(PlasmaKeyboardSettings::self()->keyboardHeightPercent());
+ 
+     setNeedsSave(false);
+ }
+@@ -190,6 +208,7 @@ void PlasmaKeyboardKcm::save()
+     PlasmaKeyboardSettings::self()->setAutoCapitalizationEnabled(m_autoCapitalizationEnabled);
+     PlasmaKeyboardSettings::self()->setDiacriticsPopupEnabled(m_diacriticsPopupEnabled);
+     PlasmaKeyboardSettings::self()->setDiacriticsHoldThresholdMs(m_diacriticsHoldThresholdMs);
++    PlasmaKeyboardSettings::self()->setKeyboardHeightPercent(m_keyboardHeightPercent);
+     PlasmaKeyboardSettings::self()->save();
+ 
+     setNeedsSave(false);
+--- a/kcm/plasmakeyboardkcm.h
++++ b/kcm/plasmakeyboardkcm.h
+@@ -21,6 +21,7 @@ class PlasmaKeyboardKcm : public KQuickManagedConfigModule
+     Q_PROPERTY(bool autoCapitalizationEnabled READ autoCapitalizationEnabled WRITE setAutoCapitalizationEnabled NOTIFY autoCapitalizationEnabledChanged)
+     Q_PROPERTY(bool diacriticsPopupEnabled READ diacriticsPopupEnabled WRITE setDiacriticsPopupEnabled NOTIFY diacriticsPopupEnabledChanged)
+     Q_PROPERTY(int diacriticsHoldThresholdMs READ diacriticsHoldThresholdMs WRITE setDiacriticsHoldThresholdMs NOTIFY diacriticsHoldThresholdMsChanged)
++    Q_PROPERTY(int keyboardHeightPercent READ keyboardHeightPercent WRITE setKeyboardHeightPercent NOTIFY keyboardHeightPercentChanged)
+ 
+ public:
+     PlasmaKeyboardKcm(QObject *parent, const KPluginMetaData &metaData);
+@@ -48,6 +49,9 @@ public:
+     int diacriticsHoldThresholdMs() const;
+     void setDiacriticsHoldThresholdMs(int thresholdMs);
+ 
++    int keyboardHeightPercent() const;
++    void setKeyboardHeightPercent(int percent);
++
+     bool isSaveNeeded() const override;
+ 
+ public Q_SLOTS:
+@@ -62,6 +66,7 @@ Q_SIGNALS:
+     void autoCapitalizationEnabledChanged();
+     void diacriticsPopupEnabledChanged();
+     void diacriticsHoldThresholdMsChanged();
++    void keyboardHeightPercentChanged();
+ 
+ private:
+     bool m_soundEnabled = false;
+@@ -70,6 +75,7 @@ private:
+     bool m_autoCapitalizationEnabled = true;
+     bool m_diacriticsPopupEnabled = true;
+     int m_diacriticsHoldThresholdMs = 600;
++    int m_keyboardHeightPercent = 30;
+ 
+     bool m_saveNeeded = false;
+ 
+--- a/kcm/ui/main.qml
++++ b/kcm/ui/main.qml
+@@ -74,6 +74,35 @@ KCM.ScrollViewKCM {
+             }
+         }
+ 
++        QQC2.SpinBox {
++            id: keyboardHeightSpinBox
++            Kirigami.FormData.label: i18n("Keyboard height:")
++            from: 20
++            to: 50
++            stepSize: 1
++
++            value: kcm.keyboardHeightPercent
++
++            // Include the `%` suffix in the spinbox instead of the label
++            textFromValue: function (value) {
++                return value + "%";
++            }
++
++            // Parse the integer value from the spinbox text, ignoring the suffix
++            valueFromText: function (text) {
++                let number = parseInt(text);
++                if (isNaN(number)) {
++                    return kcm.keyboardHeightPercent; // Fallback to current value if parsing fails
++                }
++                return number;
++            }
++
++            onValueChanged: {
++                kcm.keyboardHeightPercent = value;
++                value = Qt.binding(() => kcm.keyboardHeightPercent);
++            }
++        }
++
+         QQC2.CheckBox {
+             id: diacriticsCheckbox
+             Kirigami.FormData.label: i18n("Alternate characters:")
+--- a/src/plasmakeyboardsettings.kcfg
++++ b/src/plasmakeyboardsettings.kcfg
+@@ -33,6 +33,12 @@
+             <label>Whether the keyboard panel fills the screen width.</label>
+             <default>true</default>
+         </entry>
++        <entry key="keyboardHeightPercent" type="int">
++            <label>Keyboard height as a percentage of the screen height.</label>
++            <min>20</min>
++            <max>50</max>
++            <default>30</default>
++        </entry>
+         <entry key="diacriticsPopupEnabled" type="bool">
+             <label>Whether holding a physical key shows diacritic options.</label>
+             <default>true</default>
+--- a/src/styles/breeze/style.qml
++++ b/src/styles/breeze/style.qml
+@@ -50,8 +50,8 @@ KeyboardStyle {
+         }
+     }
+ 
+-    // Always have the keyboard panel be 30% of the screen height, or 150px (whichever is larger)
+-    readonly property real targetKeyboardHeight: Math.max(Screen.height * 0.3, 150)
++    // Always have the keyboard panel be keyboardHeightPercent of the screen height, or 150px (whichever is larger)
++    readonly property real targetKeyboardHeight: Math.max(Screen.height * (PlasmaKeyboardSettings.keyboardHeightPercent / 100), 150)
+ 
+     // The value to multiply the height by to get the width
+     readonly property real aspectRatio: {
